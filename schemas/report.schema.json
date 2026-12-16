@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mao2009/quality-scope-analyzer-rs/schemas/report.schema.json",
+  "title": "quality-scope machine-readable report",
+  "description": "Versioned JSON output of `quality-scope check|converge --format json`. The same input always produces byte-identical output (diagnostics are sorted, no timestamps are emitted).",
+  "type": "object",
+  "required": ["schema_version", "command", "tool", "contract", "base", "head", "summary", "diagnostics"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "command": { "enum": ["check", "converge"] },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "const": "quality-scope" },
+        "version": { "type": "string" }
+      }
+    },
+    "contract": {
+      "type": "object",
+      "required": ["path", "digest", "issue_id", "schema_version"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "digest": { "type": ["string", "null"] },
+        "issue_id": { "type": ["string", "null"] },
+        "schema_version": { "type": ["integer", "null"] }
+      }
+    },
+    "base": { "$ref": "#/$defs/target" },
+    "head": { "$ref": "#/$defs/target" },
+    "changes": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["changed_files", "added_lines", "deleted_lines", "binary_files", "line_counts_complete", "dependency_manifests"],
+      "properties": {
+        "changed_files": { "type": "integer", "minimum": 0 },
+        "added_lines": { "type": "integer", "minimum": 0 },
+        "deleted_lines": { "type": "integer", "minimum": 0 },
+        "binary_files": { "type": "integer", "minimum": 0 },
+        "line_counts_complete": { "type": "boolean" },
+        "dependency_manifests": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "evidence": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["head_sha", "contract_digest", "check_ids"],
+      "properties": {
+        "head_sha": { "type": "string" },
+        "contract_digest": { "type": "string" },
+        "check_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "approval": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["head_sha", "contract_digest", "approved_by", "authenticated"],
+      "properties": {
+        "head_sha": { "type": "string" },
+        "contract_digest": { "type": "string" },
+        "approved_by": { "type": "string" },
+        "authenticated": { "type": "boolean" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["state", "exit_code", "counts"],
+      "additionalProperties": false,
+      "properties": {
+        "state": { "$ref": "#/$defs/state" },
+        "exit_code": { "enum": [0, 1, 2, 3] },
+        "counts": {
+          "type": "object",
+          "required": ["errors", "warnings", "infos"],
+          "additionalProperties": false,
+          "properties": {
+            "errors": { "type": "integer", "minimum": 0 },
+            "warnings": { "type": "integer", "minimum": 0 },
+            "infos": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "severity", "state", "path", "message", "reason", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": { "type": "string", "pattern": "^QSA-[A-Z]+-[0-9]{3}$" },
+          "severity": { "enum": ["error", "warning", "info"] },
+          "state": { "$ref": "#/$defs/state" },
+          "path": { "type": ["string", "null"] },
+          "message": { "type": "string" },
+          "reason": { "type": "string" },
+          "action": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["requested", "resolved"],
+      "additionalProperties": false,
+      "properties": {
+        "requested": { "type": "string" },
+        "resolved": { "type": ["string", "null"] }
+      }
+    },
+    "state": {
+      "enum": [
+        "INVALID_INPUT",
+        "SCOPE_VIOLATION",
+        "EVIDENCE_MISSING",
+        "EVIDENCE_STALE",
+        "ACCEPTANCE_FAILED",
+        "APPROVAL_STALE",
+        "APPROVAL_REQUIRED",
+        "CONVERGENCE_ELIGIBLE",
+        "APPROVAL_SATISFIED",
+        "PASS"
+      ]
+    }
+  }
+}

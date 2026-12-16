@@ -1,0 +1,459 @@
+//! End-to-end CLI tests against real temporary Git repositories.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+const BIN: &str = env!("CARGO_BIN_EXE_quality-scope");
+
+struct Fixture {
+    dir: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let fixture = Self {
+            dir: tempfile::tempdir().expect("tempdir"),
+        };
+        fixture.git(&["init", "-q"]);
+        fixture.git(&["config", "user.name", "Quality Scope Test"]);
+        fixture.git(&["config", "user.email", "quality-scope@example.invalid"]);
+        fixture.git(&["config", "core.autocrlf", "false"]);
+        fixture.write("src/lib.rs", "fn main() {}\n");
+        fixture.write("Cargo.toml", "[package]\nname = \"fixture\"\n");
+        fixture
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn write(&self, relative: &str, contents: &str) {
+        let path = self.path().join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, contents).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.path())
+            .args(args)
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    fn commit(&self, message: &str) -> String {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "--allow-empty", "-m", message]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn write_contract(&self, body: &str) {
+        self.write("quality-scope.toml", body);
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(BIN)
+            .current_dir(self.path())
+            .args(args)
+            .output()
+            .expect("run quality-scope")
+    }
+
+    fn run_json(&self, args: &[&str]) -> (i32, Value, String) {
+        let mut full: Vec<&str> = args.to_vec();
+        full.extend(["--format", "json"]);
+        let output = self.run(&full);
+        let code = output.status.code().expect("exit code");
+        let stdout = String::from_utf8(output.stdout).expect("utf8 stdout");
+        assert!(
+            !stdout.is_empty(),
+            "no JSON output; stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let value: Value = serde_json::from_str(&stdout).expect("valid JSON output");
+        (code, value, stdout)
+    }
+
+    fn digest(&self) -> String {
+        let output = self.run(&["contract", "digest"]);
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    fn write_evidence(&self, head: &str, digest: &str, checks: &[(&str, &str)]) -> PathBuf {
+        let checks: Vec<String> = checks
+            .iter()
+            .map(|(id, status)| format!(r#"{{"id":"{id}","status":"{status}"}}"#))
+            .collect();
+        let json = format!(
+            r#"{{"schema_version":1,"head_sha":"{head}","contract_digest":"{digest}","checks":[{}]}}"#,
+            checks.join(",")
+        );
+        self.write("evidence.json", &json);
+        self.path().join("evidence.json")
+    }
+
+    fn write_approval(&self, head: &str, digest: &str) -> PathBuf {
+        let json = format!(
+            r#"{{"schema_version":1,"head_sha":"{head}","contract_digest":"{digest}","approved_by":"owner","authenticated":false}}"#
+        );
+        self.write("approval.json", &json);
+        self.path().join("approval.json")
+    }
+}
+
+const CONTRACT: &str = r#"
+schema_version = 1
+
+[issue]
+id = "1"
+
+[change]
+allowed_paths = ["src/**", "Cargo.toml"]
+forbidden_paths = ["src/secret/**"]
+max_changed_files = 5
+max_added_lines = 50
+max_deleted_lines = 50
+
+[checks]
+required = ["fmt", "test"]
+"#;
+
+#[test]
+fn check_pass_is_exit_0_and_json_is_deterministic() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() {\n    println!(\"ok\");\n}\n");
+    let head = fixture.commit("change");
+
+    let (code, value, first) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 0);
+    assert_eq!(value["summary"]["state"], "PASS");
+    assert_eq!(value["summary"]["exit_code"], 0);
+    assert_eq!(value["schema_version"], 1);
+    assert_eq!(value["changes"]["changed_files"], 1);
+
+    let second = fixture.run(&[
+        "check", "--base", &base, "--head", &head, "--format", "json",
+    ]);
+    assert_eq!(first, String::from_utf8(second.stdout).unwrap());
+}
+
+#[test]
+fn check_outside_scope_is_exit_1() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("docs/notes.md", "notes\n");
+    let head = fixture.commit("docs");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 1);
+    assert_eq!(value["summary"]["state"], "SCOPE_VIOLATION");
+    let rules: Vec<&str> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["rule_id"].as_str().unwrap())
+        .collect();
+    assert!(rules.contains(&"QSA-SCOPE-001"), "{rules:?}");
+}
+
+#[test]
+fn check_budget_excess_is_exit_3() {
+    let fixture = Fixture::new();
+    fixture.write_contract(&CONTRACT.replace("max_changed_files = 5", "max_changed_files = 0"));
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* changed */ }\n");
+    let head = fixture.commit("change");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 3);
+    assert_eq!(value["summary"]["state"], "APPROVAL_REQUIRED");
+}
+
+#[test]
+fn invalid_contract_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(&CONTRACT.replace("schema_version = 1", "schema_version = 2"));
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-CONTRACT-002");
+}
+
+#[test]
+fn git_failure_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+
+    let (code, value, _) = fixture.run_json(&[
+        "check",
+        "--base",
+        &base,
+        "--head",
+        "0123456789abcdef0123456789abcdef01234567",
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-GIT-002");
+}
+
+#[test]
+fn rename_escape_is_detected() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    std::fs::create_dir_all(fixture.path().join("src/secret")).unwrap();
+    std::fs::rename(
+        fixture.path().join("src/lib.rs"),
+        fixture.path().join("src/secret/lib.rs"),
+    )
+    .unwrap();
+    let head = fixture.commit("rename into forbidden");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 1);
+    assert_eq!(value["summary"]["state"], "SCOPE_VIOLATION");
+    let paths: Vec<&str> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert!(paths.contains(&"src/secret/lib.rs"), "{paths:?}");
+}
+
+#[test]
+fn converge_is_eligible_with_matching_evidence() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* changed */ }\n");
+    let head = fixture.commit("change");
+    let digest = fixture.digest();
+    let evidence = fixture.write_evidence(&head, &digest, &[("fmt", "pass"), ("test", "pass")]);
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(value["summary"]["state"], "CONVERGENCE_ELIGIBLE");
+}
+
+#[test]
+fn converge_with_no_evidence_is_evidence_missing() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+
+    let (code, value, _) = fixture.run_json(&["converge", "--base", &base, "--head", &head]);
+    assert_eq!(code, 1);
+    assert_eq!(value["summary"]["state"], "EVIDENCE_MISSING");
+}
+
+#[test]
+fn converge_with_stale_evidence_is_not_a_pass() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* changed */ }\n");
+    let head = fixture.commit("change");
+    let digest = fixture.digest();
+    let evidence = fixture.write_evidence(
+        &base, // evidence for the base commit, not the candidate
+        &digest,
+        &[("fmt", "pass"), ("test", "pass")],
+    );
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(value["summary"]["state"], "EVIDENCE_STALE");
+}
+
+#[test]
+fn converge_after_approved_head_change_requires_new_approval() {
+    let fixture = Fixture::new();
+    fixture.write_contract(&format!("{CONTRACT}\n[approval]\nrequired = true\n"));
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* first */ }\n");
+    let approved_head = fixture.commit("approved");
+    let digest = fixture.digest();
+    // The HEAD moves after approval.
+    fixture.write("src/lib.rs", "fn main() { /* second */ }\n");
+    let head = fixture.commit("after approval");
+    let approval = fixture.write_approval(&approved_head, &digest);
+    let evidence = fixture.write_evidence(&head, &digest, &[("fmt", "pass"), ("test", "pass")]);
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+        "--approval",
+        approval.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 3);
+    assert_eq!(value["summary"]["state"], "APPROVAL_STALE");
+}
+
+#[test]
+fn converge_with_consistent_approval_is_eligible() {
+    let fixture = Fixture::new();
+    fixture.write_contract(&format!("{CONTRACT}\n[approval]\nrequired = true\n"));
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* changed */ }\n");
+    let head = fixture.commit("change");
+    let digest = fixture.digest();
+    let evidence = fixture.write_evidence(&head, &digest, &[("fmt", "pass"), ("test", "pass")]);
+    let approval = fixture.write_approval(&head, &digest);
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+        "--approval",
+        approval.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(value["summary"]["state"], "CONVERGENCE_ELIGIBLE");
+}
+
+#[test]
+fn failed_required_check_is_acceptance_failed() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* changed */ }\n");
+    let head = fixture.commit("change");
+    let digest = fixture.digest();
+    let evidence = fixture.write_evidence(&head, &digest, &[("fmt", "pass"), ("test", "fail")]);
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(value["summary"]["state"], "ACCEPTANCE_FAILED");
+}
+
+#[test]
+fn human_output_contains_rule_and_action() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("docs/notes.md", "notes\n");
+    let head = fixture.commit("docs");
+
+    let output = fixture.run(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("QSA-SCOPE-001"), "{stdout}");
+    assert!(
+        stdout.contains("summary: SCOPE_VIOLATION (exit 1)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("action:"), "{stdout}");
+}
+
+#[test]
+fn missing_contract_is_exit_2() {
+    let fixture = Fixture::new();
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-CONTRACT-001");
+}
+
+#[test]
+fn malformed_evidence_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+    fixture.write("evidence.json", "{not json");
+    let path = fixture.path().join("evidence.json");
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-EVIDENCE-004");
+}
+
+#[test]
+fn malformed_approval_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+    fixture.write("approval.json", r#"{"schema_version":1}"#);
+    let path = fixture.path().join("approval.json");
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--approval",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-APPROVAL-004");
+}

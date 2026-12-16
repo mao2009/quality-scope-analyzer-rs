@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mao2009/quality-scope-analyzer-rs/schemas/approval.schema.json",
+  "title": "quality-scope approval record",
+  "description": "A consistency statement for one HEAD and contract digest. The CLI cannot authenticate the approver; external enforcement is required.",
+  "type": "object",
+  "required": ["schema_version", "head_sha", "contract_digest", "approved_by"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "head_sha": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "contract_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "approved_by": { "type": "string", "minLength": 1 },
+    "approved_at": { "type": "string" },
+    "authenticated": {
+      "type": "boolean",
+      "default": false,
+      "description": "Recorded claim only; the CLI cannot verify it."
+    }
+  }
+}

@@ -1,0 +1,29 @@
+schema_version = 1
+
+[issue]
+id = "1"
+repository = "mao2009/quality-scope-analyzer-rs"
+url = "https://github.com/mao2009/quality-scope-analyzer-rs/issues/1"
+
+[change]
+allowed_paths = [
+    "crates/**",
+    "docs/**",
+    "schemas/**",
+    "examples/**",
+    ".github/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "README.md",
+    "README.ja.md",
+    ".gitignore",
+    "quality-scope.toml",
+]
+forbidden_paths = ["LICENSE"]
+allow_dependency_manifest_changes = false
+max_changed_files = 60
+max_added_lines = 9000
+max_deleted_lines = 500
+
+[checks]
+required = ["fmt", "clippy", "test"]

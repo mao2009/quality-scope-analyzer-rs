@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "head_sha": "0123456789abcdef0123456789abcdef01234567",
+  "contract_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "checks": [
+    {
+      "id": "fmt",
+      "status": "pass",
+      "command": "cargo fmt --all -- --check"
+    },
+    {
+      "id": "clippy",
+      "status": "pass",
+      "command": "cargo clippy --workspace --all-targets -- -D warnings"
+    },
+    {
+      "id": "test",
+      "status": "pass",
+      "command": "cargo test --workspace"
+    }
+  ]
+}

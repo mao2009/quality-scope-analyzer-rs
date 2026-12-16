@@ -1,0 +1,64 @@
+# EXAMPLE ONLY - not executed by this repository.
+#
+# Trust boundary (read docs/trust-boundary.md first):
+# - the contract comes from the protected base commit, not the candidate;
+# - evidence comes from a trusted check workflow, not from the candidate;
+# - approval comes from a protected environment or an external approval system;
+# - this job only *checks consistency*. It cannot stop an agent by itself.
+name: quality-scope-gate-example
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    # A protected environment is one place where an approval can be gated
+    # outside the candidate branch.
+    environment: merge-approval
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pin the trusted contract from the base commit
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          mkdir -p .trusted
+          git show "$BASE:quality-scope.toml" > .trusted/quality-scope.toml
+          echo "trusted contract SHA256 input: $(git rev-parse "$BASE:quality-scope.toml")"
+
+      - name: Fetch evidence produced by the trusted check workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: quality-scope-evidence
+          path: .trusted/evidence
+
+      - name: Fetch approval produced by the protected approval job
+        uses: actions/download-artifact@v4
+        with:
+          name: quality-scope-approval
+          path: .trusted/approval
+
+      - name: Converge
+        run: |
+          set -euo pipefail
+          quality-scope \
+            --contract .trusted/quality-scope.toml \
+            --format json \
+            converge \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --evidence .trusted/evidence/evidence.json \
+            --approval .trusted/approval/approval.json | tee quality-scope-report.json
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-scope-report
+          path: quality-scope-report.json
