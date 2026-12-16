@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "head_sha": "0123456789abcdef0123456789abcdef01234567",
+  "contract_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "approved_by": "owner",
+  "approved_at": "example-timestamp",
+  "authenticated": false
+}

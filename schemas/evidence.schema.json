@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mao2009/quality-scope-analyzer-rs/schemas/evidence.schema.json",
+  "title": "quality-scope check evidence",
+  "description": "Machine-readable check evidence pinned to one HEAD and one contract digest.",
+  "type": "object",
+  "required": ["schema_version", "head_sha", "contract_digest"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "head_sha": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+      "description": "Full lowercase Git commit id the checks ran against."
+    },
+    "contract_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "checks": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["id", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "status": {
+            "enum": ["pass", "fail", "error", "skipped"],
+            "description": "Only 'pass' satisfies a required check."
+          },
+          "command": { "type": "string" },
+          "details": { "type": "string" }
+        }
+      }
+    }
+  }
+}

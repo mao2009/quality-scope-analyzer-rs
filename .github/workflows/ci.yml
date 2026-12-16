@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: test
+        run: cargo test --workspace
+      - name: build (release)
+        run: cargo build --workspace --release
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88"
+      - uses: Swatinem/rust-cache@v2
+      - name: check under MSRV (locked)
+        run: cargo check --workspace --locked
+      - name: test under MSRV (locked)
+        run: cargo test --workspace --locked
+
+  dogfood:
+    # Demonstrates the intended trust boundary: use the contract from the
+    # protected base commit when it exists, never silently the candidate's.
+    # See docs/trust-boundary.md.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: scope check against the base commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          if ! printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$' || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "::warning::no usable base commit for this event; skipping dogfood check"
+            exit 0
+          fi
+          git fetch origin "$BASE" --depth 1 || true
+          CONTRACT=quality-scope.toml
+          if git cat-file -e "$BASE:quality-scope.toml" 2>/dev/null; then
+            TRUSTED="$(mktemp)"
+            git show "$BASE:quality-scope.toml" > "$TRUSTED"
+            CONTRACT="$TRUSTED"
+            echo "using trusted contract from $BASE"
+          else
+            echo "::warning::base commit has no quality-scope.toml; bootstrap run uses the candidate contract"
+          fi
+          cargo run -q -p quality-scope-cli -- --contract "$CONTRACT" check --base "$BASE" --head "$(git rev-parse HEAD)"
+
+  required:
+    # Single stable status for branch protection. Keep the job name `required`.
+    if: always()
+    needs: [check, msrv, dogfood]
+    runs-on: ubuntu-latest
+    steps:
+      - name: fail if any required job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

@@ -1,0 +1,29 @@
+[workspace]
+members = [
+    "crates/quality-scope-contract",
+    "crates/quality-scope-analyzer",
+    "crates/quality-scope-adapter-git",
+    "crates/quality-scope-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/mao2009/quality-scope-analyzer-rs"
+
+[workspace.dependencies]
+quality-scope-contract = { path = "crates/quality-scope-contract" }
+quality-scope-analyzer = { path = "crates/quality-scope-analyzer" }
+quality-scope-adapter-git = { path = "crates/quality-scope-adapter-git" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+glob = "0.3"
+sha2 = "0.11"
+tempfile = "3"

@@ -1,0 +1,22 @@
+[package]
+name = "quality-scope-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line interface for quality-scope."
+
+[[bin]]
+name = "quality-scope"
+path = "src/main.rs"
+
+[dependencies]
+quality-scope-contract = { workspace = true }
+quality-scope-analyzer = { workspace = true }
+quality-scope-adapter-git = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

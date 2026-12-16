@@ -1,0 +1,413 @@
+//! `quality-scope` command-line interface.
+//!
+//! Exit codes (documented in README.md):
+//! - 0: PASS or CONVERGENCE_ELIGIBLE
+//! - 1: SCOPE_VIOLATION, EVIDENCE_MISSING, EVIDENCE_STALE or ACCEPTANCE_FAILED
+//! - 2: INVALID_INPUT (contract, Git, evidence or approval could not be read)
+//! - 3: APPROVAL_REQUIRED or APPROVAL_STALE
+//!
+//! See `docs/trust-boundary.md`: this CLI checks consistency. It cannot
+//! authenticate an approver, and it cannot stop an AI agent from running.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use quality_scope_adapter_git::{GitError, GitRepository};
+use quality_scope_analyzer::approval::{Approval, ApprovalError};
+use quality_scope_analyzer::evidence::{Evidence, EvidenceError};
+use quality_scope_analyzer::report::{
+    contract_info, CommandKind, ContractInfo, Report, TargetInfo,
+};
+use quality_scope_analyzer::{check, converge, rules, Request};
+use quality_scope_contract::{Contract, ContractError, LoadedContract};
+
+const APPROVAL_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Format {
+    Human,
+    Json,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "quality-scope",
+    version,
+    about = "Deterministic development scope, change budget and convergence checks"
+)]
+struct Cli {
+    /// Development contract (TOML).
+    #[arg(
+        long,
+        global = true,
+        default_value = "quality-scope.toml",
+        value_name = "PATH"
+    )]
+    contract: PathBuf,
+    /// Repository to inspect.
+    #[arg(long, global = true, default_value = ".", value_name = "PATH")]
+    repo: PathBuf,
+    /// Output format.
+    #[arg(long, global = true, value_enum, default_value_t = Format::Human)]
+    format: Format,
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Check changed paths, dependency manifests and budgets.
+    Check {
+        /// Base commit (everything after this commit is the change).
+        #[arg(long)]
+        base: String,
+        /// Candidate HEAD commit.
+        #[arg(long)]
+        head: String,
+    },
+    /// Decide whether the candidate may converge, using evidence and approval.
+    Converge {
+        #[arg(long)]
+        base: String,
+        #[arg(long)]
+        head: String,
+        /// Machine-readable check evidence for this HEAD and contract.
+        #[arg(long)]
+        evidence: Option<PathBuf>,
+        /// Approval record for this HEAD and contract.
+        #[arg(long)]
+        approval: Option<PathBuf>,
+    },
+    /// Contract utilities.
+    Contract {
+        #[command(subcommand)]
+        command: ContractCommand,
+    },
+    /// Emit an approval record.
+    ///
+    /// The record is UNAUTHENTICATED: it proves nothing by itself. Only an
+    /// external approval system can authenticate the approver.
+    Approve {
+        #[arg(long)]
+        head: String,
+        #[arg(long)]
+        approved_by: String,
+        #[arg(long)]
+        approved_at: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ContractCommand {
+    /// Parse and validate the contract.
+    Validate,
+    /// Print the SHA-256 digest of the contract file.
+    Digest,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    ExitCode::from(run(cli) as u8)
+}
+
+fn run(cli: Cli) -> i32 {
+    match &cli.command {
+        Commands::Check { base, head } => {
+            run_scope(&cli, CommandKind::Check, base, head, None, None)
+        }
+        Commands::Converge {
+            base,
+            head,
+            evidence,
+            approval,
+        } => run_scope(
+            &cli,
+            CommandKind::Converge,
+            base,
+            head,
+            evidence.as_deref(),
+            approval.as_deref(),
+        ),
+        Commands::Contract { command } => run_contract(&cli, command),
+        Commands::Approve {
+            head,
+            approved_by,
+            approved_at,
+        } => run_approve(&cli, head, approved_by, approved_at.as_deref()),
+    }
+}
+
+fn run_scope(
+    cli: &Cli,
+    command: CommandKind,
+    base: &str,
+    head: &str,
+    evidence_path: Option<&Path>,
+    approval_path: Option<&Path>,
+) -> i32 {
+    let contract_display = cli.contract.display().to_string();
+    let loaded = match Contract::load(&cli.contract) {
+        Ok(loaded) => loaded,
+        Err(err) => {
+            let (rule, message) = contract_error(&err);
+            let report = Report::invalid_input(
+                command,
+                ContractInfo::unloaded(&contract_display),
+                TargetInfo::requested(base),
+                TargetInfo::requested(head),
+                rule,
+                message,
+            );
+            return emit(&report, cli.format);
+        }
+    };
+    let info = loaded_info(&loaded);
+    let repo = match GitRepository::discover(&cli.repo) {
+        Ok(repo) => repo,
+        Err(err) => {
+            return emit(
+                &Report::invalid_input(
+                    command,
+                    info,
+                    TargetInfo::requested(base),
+                    TargetInfo::requested(head),
+                    rules::GIT_ERROR,
+                    err.to_string(),
+                ),
+                cli.format,
+            )
+        }
+    };
+    let base_sha = match repo.resolve_commit(base) {
+        Ok(sha) => sha,
+        Err(err) => return emit_git_error(cli, command, info, base, head, None, None, &err),
+    };
+    let head_sha = match repo.resolve_commit(head) {
+        Ok(sha) => sha,
+        Err(err) => {
+            return emit_git_error(cli, command, info, base, head, Some(&base_sha), None, &err)
+        }
+    };
+    let changes = match repo.diff(&base_sha, &head_sha) {
+        Ok(changes) => changes,
+        Err(err) => {
+            return emit_git_error(
+                cli,
+                command,
+                info,
+                base,
+                head,
+                Some(&base_sha),
+                Some(&head_sha),
+                &err,
+            )
+        }
+    };
+
+    let evidence = match evidence_path {
+        None => None,
+        Some(path) => match Evidence::load(path) {
+            Ok(evidence) => Some(evidence),
+            Err(err) => {
+                return emit(
+                    &Report::invalid_input(
+                        command,
+                        info,
+                        TargetInfo::resolved(base, &base_sha),
+                        TargetInfo::resolved(head, &head_sha),
+                        rules::EVIDENCE_INVALID,
+                        evidence_error(&err),
+                    ),
+                    cli.format,
+                )
+            }
+        },
+    };
+    let approval = match approval_path {
+        None => None,
+        Some(path) => match Approval::load(path) {
+            Ok(approval) => Some(approval),
+            Err(err) => {
+                return emit(
+                    &Report::invalid_input(
+                        command,
+                        info,
+                        TargetInfo::resolved(base, &base_sha),
+                        TargetInfo::resolved(head, &head_sha),
+                        rules::APPROVAL_INVALID,
+                        approval_error(&err),
+                    ),
+                    cli.format,
+                )
+            }
+        },
+    };
+
+    let request = Request {
+        contract: &loaded.contract,
+        contract_path: contract_display,
+        contract_digest: loaded.digest.clone(),
+        changes: &changes,
+    };
+    let report = match command {
+        CommandKind::Check => check(&request),
+        CommandKind::Converge => converge(&request, evidence.as_ref(), approval.as_ref()),
+    };
+    emit(&report, cli.format)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_git_error(
+    cli: &Cli,
+    command: CommandKind,
+    info: ContractInfo,
+    base: &str,
+    head: &str,
+    base_sha: Option<&str>,
+    head_sha: Option<&str>,
+    err: &GitError,
+) -> i32 {
+    let rule = match err {
+        GitError::CommitNotFound { .. } => rules::GIT_COMMIT_NOT_FOUND,
+        GitError::MalformedDiff(_) | GitError::NonUtf8(_) => rules::GIT_MALFORMED_DIFF,
+        GitError::RepositoryNotFound { .. } | GitError::CommandFailed { .. } => rules::GIT_ERROR,
+    };
+    let report = Report::invalid_input(
+        command,
+        info,
+        target(base, base_sha),
+        target(head, head_sha),
+        rule,
+        err.to_string(),
+    );
+    emit(&report, cli.format)
+}
+
+fn target(rev: &str, resolved: Option<&str>) -> TargetInfo {
+    match resolved {
+        Some(sha) => TargetInfo::resolved(rev, sha),
+        None => TargetInfo::requested(rev),
+    }
+}
+
+fn loaded_info(loaded: &LoadedContract) -> ContractInfo {
+    contract_info(
+        &loaded.path.display().to_string(),
+        &loaded.digest,
+        &loaded.contract.issue.id,
+        loaded.contract.schema_version,
+    )
+}
+
+fn contract_error(err: &ContractError) -> (&'static str, String) {
+    match err {
+        ContractError::UnsupportedSchema { .. } => {
+            (rules::CONTRACT_UNSUPPORTED_SCHEMA, err.to_string())
+        }
+        _ => (rules::CONTRACT_INVALID, err.to_string()),
+    }
+}
+
+fn evidence_error(err: &EvidenceError) -> String {
+    err.to_string()
+}
+
+fn approval_error(err: &ApprovalError) -> String {
+    err.to_string()
+}
+
+fn emit(report: &Report, format: Format) -> i32 {
+    match format {
+        Format::Human => print!("{}", report.render_human()),
+        Format::Json => println!("{}", report.render_json()),
+    }
+    report.summary.exit_code
+}
+
+fn run_contract(cli: &Cli, command: &ContractCommand) -> i32 {
+    let path = cli.contract.display().to_string();
+    match Contract::load(&cli.contract) {
+        Ok(loaded) => {
+            match command {
+                ContractCommand::Validate => match cli.format {
+                    Format::Human => println!("contract is valid: {path} ({})", loaded.digest),
+                    Format::Json => println!(
+                        "{}",
+                        serde_json::json!({
+                            "schema_version": 1,
+                            "valid": true,
+                            "digest": loaded.digest,
+                            "issue_id": loaded.contract.issue.id,
+                        })
+                    ),
+                },
+                ContractCommand::Digest => match cli.format {
+                    Format::Human => println!("{}", loaded.digest),
+                    Format::Json => println!(
+                        "{}",
+                        serde_json::json!({
+                            "schema_version": 1,
+                            "digest": loaded.digest,
+                        })
+                    ),
+                },
+            }
+            0
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            2
+        }
+    }
+}
+
+fn run_approve(cli: &Cli, head: &str, approved_by: &str, approved_at: Option<&str>) -> i32 {
+    let loaded = match Contract::load(&cli.contract) {
+        Ok(loaded) => loaded,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return 2;
+        }
+    };
+    let repo = match GitRepository::discover(&cli.repo) {
+        Ok(repo) => repo,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return 2;
+        }
+    };
+    let head_sha = match repo.resolve_commit(head) {
+        Ok(sha) => sha,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return 2;
+        }
+    };
+    let approval = Approval {
+        schema_version: APPROVAL_SCHEMA_VERSION,
+        head_sha,
+        contract_digest: loaded.digest,
+        approved_by: approved_by.to_string(),
+        approved_at: approved_at.map(ToString::to_string),
+        authenticated: false,
+    };
+    match cli.format {
+        Format::Json => println!(
+            "{}",
+            serde_json::to_string_pretty(&approval).expect("approval serialization")
+        ),
+        Format::Human => {
+            println!("approval record for {}", approval.head_sha);
+            println!("contract: {}", approval.contract_digest);
+            println!("approved_by: {}", approval.approved_by);
+            if let Some(at) = &approval.approved_at {
+                println!("approved_at: {at}");
+            }
+            println!(
+                "authenticated: false (this record is NOT authenticated; enforce approval in an external system)"
+            );
+        }
+    }
+    0
+}

@@ -1,0 +1,37 @@
+# Example development contract for one Issue.
+#
+# The contract is trusted input: in CI, take it from the protected base branch,
+# not from the candidate branch (see docs/trust-boundary.md).
+schema_version = 1
+
+[issue]
+id = "1"
+repository = "mao2009/quality-scope-analyzer-rs"
+url = "https://github.com/mao2009/quality-scope-analyzer-rs/issues/1"
+
+[change]
+# Repository-relative globs. `*` does not cross `/`; use `**` for a tree.
+allowed_paths = ["crates/**", "docs/**", "Cargo.toml", "Cargo.lock"]
+# Forbidden paths always win over allowed paths.
+forbidden_paths = ["LICENSE", ".github/workflows/release.yml"]
+# Manifest changes need an approval unless explicitly permitted here.
+allow_dependency_manifest_changes = false
+dependency_manifests = ["Cargo.toml", "Cargo.lock"]
+
+# Budgets are contract data, never hard-coded thresholds. Exceeding one
+# requires an approval; it is not by itself a quality judgment.
+max_changed_files = 40
+max_added_lines = 3000
+max_deleted_lines = 1000
+
+[checks]
+# Evidence ids that must pass before convergence.
+required = ["fmt", "clippy", "test"]
+
+[convergence]
+# Require an approval record for the exact HEAD and contract digest.
+require_approval = false
+
+[approval]
+# Require an approval regardless of budget/manifest exceptions.
+required = false
