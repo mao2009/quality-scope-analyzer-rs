@@ -69,16 +69,16 @@ jobs:
             exit 0
           fi
           git fetch origin "$BASE" --depth 1 || true
-          CONTRACT=quality-scope.toml
-          if git cat-file -e "$BASE:quality-scope.toml" 2>/dev/null; then
-            TRUSTED="$(mktemp)"
-            git show "$BASE:quality-scope.toml" > "$TRUSTED"
-            CONTRACT="$TRUSTED"
-            echo "using trusted contract from $BASE"
-          else
-            echo "::warning::base commit has no quality-scope.toml; bootstrap run uses the candidate contract"
+          if ! git cat-file -e "$BASE:quality-scope.toml" 2>/dev/null; then
+            # Bootstrap: no trusted contract exists at the base. Using the
+            # candidate contract here would be a false safety claim.
+            echo "::warning::base commit has no quality-scope.toml; skipping dogfood check"
+            exit 0
           fi
-          cargo run -q -p quality-scope-cli -- --contract "$CONTRACT" check --base "$BASE" --head "$(git rev-parse HEAD)"
+          TRUSTED="$(mktemp)"
+          git show "$BASE:quality-scope.toml" > "$TRUSTED"
+          echo "using trusted contract from $BASE"
+          cargo run -q -p quality-scope-cli -- --contract "$TRUSTED" check --base "$BASE" --head "$(git rev-parse HEAD)"
 
   required:
     # Single stable status for branch protection. Keep the job name `required`.
