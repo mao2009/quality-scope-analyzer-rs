@@ -248,6 +248,8 @@ fn run_scope(
         contract: &loaded.contract,
         contract_path: contract_display,
         contract_digest: loaded.digest.clone(),
+        base_requested: base.to_string(),
+        head_requested: head.to_string(),
         changes: &changes,
     };
     let report = match command {
@@ -363,6 +365,10 @@ fn run_contract(cli: &Cli, command: &ContractCommand) -> i32 {
 }
 
 fn run_approve(cli: &Cli, head: &str, approved_by: &str, approved_at: Option<&str>) -> i32 {
+    if approved_by.trim().is_empty() {
+        eprintln!("error: --approved-by must not be empty");
+        return 2;
+    }
     let loaded = match Contract::load(&cli.contract) {
         Ok(loaded) => loaded,
         Err(err) => {

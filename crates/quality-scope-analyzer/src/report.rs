@@ -7,7 +7,6 @@ use quality_scope_adapter_git::ChangeSet;
 use crate::approval::Approval;
 use crate::diagnostic::{Diagnostic, Severity, State};
 use crate::evidence::Evidence;
-use crate::rules;
 
 pub const REPORT_SCHEMA_VERSION: u32 = 1;
 
@@ -372,6 +371,3 @@ pub fn contract_info(
         schema_version: Some(schema_version),
     }
 }
-
-/// Rule id used when a Git path cannot be represented safely.
-pub const INVALID_PATH_RULE: &str = rules::GIT_MALFORMED_DIFF;

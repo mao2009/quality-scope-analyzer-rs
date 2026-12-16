@@ -122,6 +122,7 @@
         "APPROVAL_STALE",
         "APPROVAL_REQUIRED",
         "CONVERGENCE_ELIGIBLE",
+        "APPROVAL_SATISFIED",
         "PASS"
       ]
     }

@@ -399,3 +399,61 @@ fn human_output_contains_rule_and_action() {
     );
     assert!(stdout.contains("action:"), "{stdout}");
 }
+
+#[test]
+fn missing_contract_is_exit_2() {
+    let fixture = Fixture::new();
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-CONTRACT-001");
+}
+
+#[test]
+fn malformed_evidence_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+    fixture.write("evidence.json", "{not json");
+    let path = fixture.path().join("evidence.json");
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-EVIDENCE-004");
+}
+
+#[test]
+fn malformed_approval_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    let head = fixture.commit("head");
+    fixture.write("approval.json", r#"{"schema_version":1}"#);
+    let path = fixture.path().join("approval.json");
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--approval",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(value["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-APPROVAL-004");
+}

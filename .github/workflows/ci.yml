@@ -45,9 +45,10 @@ jobs:
         run: cargo test --workspace --locked
 
   dogfood:
-    # Demonstrates the intended trust boundary: use the contract from the
-    # protected base commit when it exists, never silently the candidate's.
-    # See docs/trust-boundary.md.
+    # Demonstrates contract trust: use the contract from the protected base
+    # commit, never silently the candidate's. The checker binary itself is
+    # built from the candidate checkout, so this job is a demo, not the
+    # enforced gate. See docs/trust-boundary.md.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

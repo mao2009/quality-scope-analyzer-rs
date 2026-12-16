@@ -16,7 +16,7 @@ allowed_paths = ["crates/**", "docs/**", "Cargo.toml", "Cargo.lock"]
 forbidden_paths = ["LICENSE", ".github/workflows/release.yml"]
 # Manifest changes need an approval unless explicitly permitted here.
 allow_dependency_manifest_changes = false
-dependency_manifests = ["Cargo.toml", "Cargo.lock"]
+dependency_manifests = ["**/Cargo.toml", "**/Cargo.lock"]
 
 # Budgets are contract data, never hard-coded thresholds. Exceeding one
 # requires an approval; it is not by itself a quality judgment.

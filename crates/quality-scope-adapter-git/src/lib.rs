@@ -542,6 +542,14 @@ fn parse_numstat(bytes: &[u8]) -> Result<Vec<NumStatEntry>, GitError> {
             .ok_or_else(|| GitError::MalformedDiff("numstat without path".to_string()))?;
         let added_lines = parse_count(added)?;
         let deleted_lines = parse_count(deleted)?;
+        if matches!(
+            (added_lines, deleted_lines),
+            (Some(_), None) | (None, Some(_))
+        ) {
+            return Err(GitError::MalformedDiff(
+                "numstat has a partially binary line count".to_string(),
+            ));
+        }
         if path.is_empty() {
             // Rename/copy: the record's path field is empty and the two
             // paths follow as separate NUL-delimited tokens.
@@ -569,4 +577,63 @@ fn parse_numstat(bytes: &[u8]) -> Result<Vec<NumStatEntry>, GitError> {
         }
     }
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_name_status_is_rejected() {
+        for input in [
+            b"R100\0only-old\0".as_slice(),
+            b"U\0path\0",
+            b"X\0path\0",
+            b"B\0path\0",
+            b"Z\0path\0",
+            b"A\0",
+        ] {
+            assert!(
+                matches!(parse_name_status(input), Err(GitError::MalformedDiff(_))),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_utf8_paths_are_rejected() {
+        assert!(matches!(
+            parse_name_status(b"A\0\xff\0"),
+            Err(GitError::NonUtf8(_))
+        ));
+        assert!(matches!(
+            parse_numstat(b"1\t0\t\xff\0"),
+            Err(GitError::NonUtf8(_))
+        ));
+    }
+
+    #[test]
+    fn malformed_numstat_is_rejected() {
+        for input in [
+            b"1\t2\t\0old\0".as_slice(), // rename without destination
+            b"-\t2\tpath\0",             // partially binary
+            b"x\t2\tpath\0",             // non-numeric
+            b"1\t\0",                    // missing fields
+        ] {
+            assert!(
+                matches!(parse_numstat(input), Err(GitError::MalformedDiff(_))),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_rename_numstat_is_parsed() {
+        let entries = parse_numstat(b"3\t1\t\0old name.txt\0new name.txt\0").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "new name.txt");
+        assert_eq!(entries[0].previous_path.as_deref(), Some("old name.txt"));
+        assert_eq!(entries[0].added_lines, Some(3));
+        assert_eq!(entries[0].deleted_lines, Some(1));
+    }
 }

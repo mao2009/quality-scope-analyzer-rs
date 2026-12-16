@@ -23,7 +23,7 @@ url = "https://github.com/mao2009/quality-scope-analyzer-rs/issues/1"
 allowed_paths = ["crates/**", "docs/**", "Cargo.toml", "Cargo.lock"]
 forbidden_paths = ["LICENSE"]
 allow_dependency_manifest_changes = false
-dependency_manifests = ["Cargo.toml", "Cargo.lock"]
+dependency_manifests = ["**/Cargo.toml", "**/Cargo.lock"]
 max_changed_files = 40
 max_added_lines = 3000
 max_deleted_lines = 1000
@@ -53,7 +53,7 @@ required = false
 | `allowed_paths` | yes | - | Globs that may change. Must contain at least one entry. |
 | `forbidden_paths` | no | `[]` | Globs that may never change. **Forbidden wins over allowed.** |
 | `allow_dependency_manifest_changes` | no | `false` | Whether manifest changes are permitted without approval. |
-| `dependency_manifests` | no | common manifest list | Globs identifying dependency manifests. |
+| `dependency_manifests` | no | common manifests, each as `**/<name>` | Globs identifying dependency manifests. Defaults match at any depth, including the repository root. |
 | `max_changed_files` | yes | - | Maximum number of changed files. |
 | `max_added_lines` | yes | - | Maximum added lines. |
 | `max_deleted_lines` | yes | - | Maximum deleted lines. |

@@ -41,6 +41,15 @@ rule is documented as retired and its id is not reused.
 | `INVALID_INPUT` | 2 | Unreadable/unsupported input. |
 | `APPROVAL_REQUIRED` | 3 | A budget/manifest/binary/policy exception needs approval. |
 | `APPROVAL_STALE` | 3 | An approval exists but for another HEAD or contract. |
+| `APPROVAL_SATISFIED` | 0 | Informational: an approved budget/manifest/binary exception. |
 
-When several diagnostics apply, the summary state is the most severe one in
-the order listed above (the `exit_code` in the report is authoritative).
+When several diagnostics apply, the summary state is the most severe one.
+Authoritative severity order (most severe first), matching `State::rank` and
+the report schema enum:
+
+`INVALID_INPUT` > `SCOPE_VIOLATION` > `EVIDENCE_MISSING` > `EVIDENCE_STALE` >
+`ACCEPTANCE_FAILED` > `APPROVAL_STALE` > `APPROVAL_REQUIRED` >
+`CONVERGENCE_ELIGIBLE` > `APPROVAL_SATISFIED` > `PASS`.
+
+`APPROVAL_SATISFIED` is informational: an approved budget/manifest/binary
+exception. The `exit_code` in the report is authoritative.

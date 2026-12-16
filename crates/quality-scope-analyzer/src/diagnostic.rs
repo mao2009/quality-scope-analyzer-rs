@@ -18,6 +18,9 @@ pub enum State {
     ApprovalStale,
     ApprovalRequired,
     ConvergenceEligible,
+    /// An exception (budget/manifest/binary) was approved. Informational;
+    /// it never blocks convergence.
+    ApprovalSatisfied,
     Pass,
 }
 
@@ -33,14 +36,15 @@ impl State {
             Self::ApprovalStale => 5,
             Self::ApprovalRequired => 6,
             Self::ConvergenceEligible => 7,
-            Self::Pass => 8,
+            Self::ApprovalSatisfied => 8,
+            Self::Pass => 9,
         }
     }
 
     /// Documented process exit code for this state.
     pub fn exit_code(self) -> i32 {
         match self {
-            Self::Pass | Self::ConvergenceEligible => 0,
+            Self::Pass | Self::ConvergenceEligible | Self::ApprovalSatisfied => 0,
             Self::ScopeViolation
             | Self::EvidenceMissing
             | Self::EvidenceStale
@@ -60,6 +64,7 @@ impl State {
             Self::ApprovalStale => "APPROVAL_STALE",
             Self::ApprovalRequired => "APPROVAL_REQUIRED",
             Self::ConvergenceEligible => "CONVERGENCE_ELIGIBLE",
+            Self::ApprovalSatisfied => "APPROVAL_SATISFIED",
             Self::Pass => "PASS",
         }
     }

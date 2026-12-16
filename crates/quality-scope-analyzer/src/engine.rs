@@ -18,6 +18,8 @@ pub struct Request<'a> {
     pub contract: &'a Contract,
     pub contract_path: String,
     pub contract_digest: String,
+    pub base_requested: String,
+    pub head_requested: String,
     pub changes: &'a ChangeSet,
 }
 
@@ -92,6 +94,20 @@ pub fn converge(
             ));
         }
         approval_satisfied = !stale;
+    }
+
+    if approval_satisfied {
+        // The approval resolves the budget/manifest/binary exceptions, so
+        // they must no longer dictate APPROVAL_REQUIRED. They stay visible
+        // as informational diagnostics.
+        for diagnostic in &mut evaluation.diagnostics {
+            if diagnostic.state == State::ApprovalRequired
+                && is_approvable_exception(&diagnostic.rule_id)
+            {
+                diagnostic.state = State::ApprovalSatisfied;
+                diagnostic.severity = Severity::Info;
+            }
+        }
     }
 
     if evaluation.approval_needed && !approval_satisfied && approval.is_none() {
@@ -325,6 +341,18 @@ fn evaluate_evidence(
     }
 }
 
+/// Exception rules that a valid approval can resolve.
+fn is_approvable_exception(rule_id: &str) -> bool {
+    matches!(
+        rule_id,
+        rules::SCOPE_MANIFEST_CHANGED
+            | rules::SCOPE_BINARY_CHANGED
+            | rules::BUDGET_CHANGED_FILES
+            | rules::BUDGET_ADDED_LINES
+            | rules::BUDGET_DELETED_LINES
+    )
+}
+
 fn missing_evidence(id: &str) -> Diagnostic {
     Diagnostic::new(
         rules::EVIDENCE_MISSING,
@@ -351,11 +379,11 @@ fn build_report(
         request.contract.schema_version,
     );
     let base = TargetInfo {
-        requested: request.changes.base_sha.clone(),
+        requested: request.base_requested.clone(),
         resolved: Some(request.changes.base_sha.clone()),
     };
     let head = TargetInfo {
-        requested: request.changes.head_sha.clone(),
+        requested: request.head_requested.clone(),
         resolved: Some(request.changes.head_sha.clone()),
     };
     let changes = ChangeSummary::from_changes(

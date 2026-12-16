@@ -74,6 +74,8 @@ fn request<'a>(contract: &'a Contract, changes: &'a ChangeSet) -> Request<'a> {
         contract,
         contract_path: "quality-scope.toml".to_string(),
         contract_digest: digest(),
+        base_requested: sha('b'),
+        head_requested: sha('h'),
         changes,
     }
 }
@@ -570,6 +572,7 @@ fn output_is_deterministic_and_diagnostics_are_sorted() {
 fn exit_codes_are_stable() {
     assert_eq!(State::Pass.exit_code(), 0);
     assert_eq!(State::ConvergenceEligible.exit_code(), 0);
+    assert_eq!(State::ApprovalSatisfied.exit_code(), 0);
     for state in [
         State::ScopeViolation,
         State::EvidenceMissing,
@@ -582,4 +585,132 @@ fn exit_codes_are_stable() {
     for state in [State::ApprovalRequired, State::ApprovalStale] {
         assert_eq!(state.exit_code(), 3, "{state:?}");
     }
+}
+
+#[test]
+fn matching_approval_resolves_budget_manifest_and_binary_exceptions() {
+    let evidence = evidence(&[("fmt", CheckStatus::Pass), ("test", CheckStatus::Pass)]);
+    let record = approval(&sha('h'), &digest());
+
+    // Budget exception.
+    let mut contract = test_contract();
+    contract.change.max_added_lines = 0;
+    let changes = make_changes(vec![file(
+        ChangeStatus::Modified,
+        "src/lib.rs",
+        None,
+        Some(1),
+        Some(0),
+    )]);
+    let without = converge(&request(&contract, &changes), Some(&evidence), None);
+    assert_eq!(without.summary.state, State::ApprovalRequired);
+    let with = converge(
+        &request(&contract, &changes),
+        Some(&evidence),
+        Some(&record),
+    );
+    assert_eq!(with.summary.state, State::ConvergenceEligible);
+    assert_eq!(with.summary.exit_code, 0);
+    assert!(with
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rules::BUDGET_ADDED_LINES
+            && d.state == State::ApprovalSatisfied
+            && d.severity == quality_scope_analyzer::Severity::Info));
+    assert!(!with
+        .diagnostics
+        .iter()
+        .any(|d| d.state == State::ApprovalRequired));
+
+    // Dependency-manifest exception.
+    let contract = test_contract();
+    let changes = make_changes(vec![file(
+        ChangeStatus::Modified,
+        "Cargo.toml",
+        None,
+        Some(1),
+        Some(1),
+    )]);
+    let with = converge(
+        &request(&contract, &changes),
+        Some(&evidence),
+        Some(&record),
+    );
+    assert_eq!(with.summary.state, State::ConvergenceEligible);
+    assert!(
+        with.diagnostics
+            .iter()
+            .any(|d| d.rule_id == rules::SCOPE_MANIFEST_CHANGED
+                && d.state == State::ApprovalSatisfied)
+    );
+
+    // Binary exception.
+    let changes = make_changes(vec![file(
+        ChangeStatus::Modified,
+        "src/data.bin",
+        None,
+        None,
+        None,
+    )]);
+    let with = converge(
+        &request(&contract, &changes),
+        Some(&evidence),
+        Some(&record),
+    );
+    assert_eq!(with.summary.state, State::ConvergenceEligible);
+    assert!(with
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rules::SCOPE_BINARY_CHANGED && d.state == State::ApprovalSatisfied));
+}
+
+#[test]
+fn stale_approval_does_not_resolve_exceptions() {
+    let mut contract = test_contract();
+    contract.change.max_added_lines = 0;
+    let changes = make_changes(vec![file(
+        ChangeStatus::Modified,
+        "src/lib.rs",
+        None,
+        Some(1),
+        Some(0),
+    )]);
+    let evidence = evidence(&[("fmt", CheckStatus::Pass), ("test", CheckStatus::Pass)]);
+    let old = approval(&sha('c'), &digest());
+    let report = converge(&request(&contract, &changes), Some(&evidence), Some(&old));
+    assert_eq!(report.summary.state, State::ApprovalStale);
+    assert_eq!(report.summary.exit_code, 3);
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rules::BUDGET_ADDED_LINES && d.state == State::ApprovalRequired));
+}
+
+#[test]
+fn convergence_require_approval_policy_is_enforced() {
+    let mut contract = test_contract();
+    contract.convergence.require_approval = true;
+    let changes = make_changes(vec![file(
+        ChangeStatus::Modified,
+        "src/lib.rs",
+        None,
+        Some(1),
+        Some(0),
+    )]);
+    let evidence = evidence(&[("fmt", CheckStatus::Pass), ("test", CheckStatus::Pass)]);
+
+    let without = converge(&request(&contract, &changes), Some(&evidence), None);
+    assert_eq!(without.summary.state, State::ApprovalRequired);
+    assert!(without
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rules::APPROVAL_MISSING));
+
+    let record = approval(&sha('h'), &digest());
+    let with = converge(
+        &request(&contract, &changes),
+        Some(&evidence),
+        Some(&record),
+    );
+    assert_eq!(with.summary.state, State::ConvergenceEligible);
 }

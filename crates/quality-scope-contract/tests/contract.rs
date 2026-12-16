@@ -31,11 +31,15 @@ fn valid_contract_parses_with_defaults() {
     assert_eq!(contract.schema_version, CONTRACT_SCHEMA_VERSION);
     assert_eq!(contract.issue.id, "1");
     assert!(!contract.change.allow_dependency_manifest_changes);
-    assert!(contract
-        .change
-        .dependency_manifests
-        .iter()
-        .any(|m| m == "Cargo.toml"));
+    // Defaults match manifests at any depth, including the repository root.
+    assert!(quality_scope_contract::paths::matches_any(
+        &contract.change.dependency_manifests,
+        "Cargo.toml"
+    ));
+    assert!(quality_scope_contract::paths::matches_any(
+        &contract.change.dependency_manifests,
+        "crates/member/Cargo.toml"
+    ));
     assert!(!contract.convergence.require_approval);
     assert!(!contract.approval.required);
 }

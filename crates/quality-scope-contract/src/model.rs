@@ -80,8 +80,12 @@ pub struct ApprovalPolicy {
     pub required: bool,
 }
 
-/// Conservative default manifest list. It is deliberately only about file
-/// identity: the analyzer does not claim to understand dependency semantics.
+/// Conservative default manifest list.
+///
+/// Every entry is prefixed with `**/` so manifests at any depth are detected,
+/// including in Cargo/npm monorepos; `**/Cargo.toml` also matches the
+/// repository-root `Cargo.toml`. It is deliberately only about file identity:
+/// the analyzer does not claim to understand dependency semantics.
 pub fn default_dependency_manifests() -> Vec<String> {
     [
         "Cargo.toml",
@@ -108,6 +112,6 @@ pub fn default_dependency_manifests() -> Vec<String> {
         "composer.lock",
     ]
     .iter()
-    .map(|s| (*s).to_string())
+    .map(|name| format!("**/{name}"))
     .collect()
 }
