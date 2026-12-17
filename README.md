@@ -80,8 +80,14 @@ The working tree is never modified; only read-only Git commands are used.
 
 | Command | Purpose |
 | --- | --- |
-| `check --base REV --head REV` | Scope, forbidden paths, manifests, budgets. |
-| `converge --base REV --head REV --evidence FILE [--approval FILE]` | Full acceptance/convergence decision. |
+| `check --base REV --head REV [--trusted-contract FILE]` | Scope, forbidden paths, manifests, budgets. |
+| `converge --base REV --head REV --evidence FILE [--approval FILE] [--trusted-contract FILE]` | Full acceptance/convergence decision. |
+
+With `--trusted-contract`, the change is evaluated under the trusted contract
+and the `--contract` file is only a candidate: any mechanically detectable
+weakening (wider allowed paths, removed forbidden paths, raised budgets,
+dropped checks or approval requirements) is `QSA-CONTRACT-003` and requires
+owner review. The candidate contract is never used as the policy.
 | `contract validate` | Parse and validate the contract. |
 | `contract digest` | Print the SHA-256 digest of the raw contract bytes. |
 | `approve --head REV --approved-by NAME` | Emit an **unauthenticated** approval record. |
@@ -127,9 +133,10 @@ Only `"status": "pass"` satisfies a required check. `fail`, `error` and
 ## Trust boundary
 
 The CLI is a consistency checker. A candidate branch can edit its own
-contract, evidence or approval; preventing that requires CI to load the
-contract from the protected base commit, evidence from a trusted workflow and
-approval from a protected environment or external system. This is documented
+contract, evidence or approval; `--trusted-contract` makes contract weakening
+visible, but preventing it still requires CI to load the contract from the
+protected base commit, evidence from a trusted workflow and approval from a
+protected environment or external system. This is documented
 in [docs/trust-boundary.md](docs/trust-boundary.md) and
 [docs/ci-integration.md](docs/ci-integration.md).
 

@@ -14,7 +14,9 @@ pub mod rules;
 
 pub use approval::{Approval, ApprovalError, APPROVAL_SCHEMA_VERSION};
 pub use diagnostic::{Diagnostic, Severity, State};
-pub use engine::{changed_manifests, check, converge, Request};
+pub use engine::{
+    changed_manifests, check, check_with_candidate, converge, converge_with_candidate, Request,
+};
 pub use evidence::{CheckEvidence, CheckStatus, Evidence, EvidenceError, EVIDENCE_SCHEMA_VERSION};
 pub use report::{
     ApprovalSummary, ChangeSummary, CommandKind, ContractInfo, Counts, EvidenceSummary, Report,

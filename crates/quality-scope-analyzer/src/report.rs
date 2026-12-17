@@ -298,7 +298,7 @@ impl Report {
     }
 }
 
-fn summarize(command: CommandKind, diagnostics: &[Diagnostic]) -> Summary {
+pub(crate) fn summarize(command: CommandKind, diagnostics: &[Diagnostic]) -> Summary {
     let mut state = match command {
         CommandKind::Check => State::Pass,
         CommandKind::Converge => State::ConvergenceEligible,

@@ -7,6 +7,7 @@ rule is documented as retired and its id is not reused.
 | --- | --- | --- |
 | `QSA-CONTRACT-001` | `INVALID_INPUT` | Contract could not be read/parsed/validated. |
 | `QSA-CONTRACT-002` | `INVALID_INPUT` | Unsupported contract `schema_version`. |
+| `QSA-CONTRACT-003` | `APPROVAL_REQUIRED` | Candidate contract is weaker than the trusted contract (`--trusted-contract`). Never resolved by an unauthenticated approval record. |
 | `QSA-GIT-001` | `INVALID_INPUT` | Git repository or command failure. |
 | `QSA-GIT-002` | `INVALID_INPUT` | Commit/revision could not be resolved. |
 | `QSA-GIT-003` | `INVALID_INPUT` | Malformed, unsupported or non-UTF-8 diff output. |

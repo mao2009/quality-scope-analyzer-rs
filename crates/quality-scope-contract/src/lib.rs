@@ -8,11 +8,13 @@
 //! Parsing is fail-closed: unknown fields, unsupported schema versions,
 //! invalid values and contradictory settings are errors, never defaults.
 
+pub mod compare;
 pub mod digest;
 pub mod error;
 pub mod model;
 pub mod paths;
 
+pub use compare::{find_weakenings, Weakening};
 pub use error::ContractError;
 pub use model::{
     ApprovalPolicy, ChangePolicy, ChecksPolicy, Contract, ConvergencePolicy, Issue,

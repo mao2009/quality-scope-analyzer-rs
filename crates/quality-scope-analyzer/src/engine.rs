@@ -3,13 +3,14 @@
 use std::collections::BTreeSet;
 
 use quality_scope_adapter_git::ChangeSet;
-use quality_scope_contract::{paths, Contract};
+use quality_scope_contract::{compare::find_weakenings, paths, Contract};
 
 use crate::approval::Approval;
 use crate::diagnostic::{Diagnostic, Severity, State};
 use crate::evidence::{CheckStatus, Evidence};
 use crate::report::{
-    contract_info, ApprovalSummary, ChangeSummary, CommandKind, EvidenceSummary, Report, TargetInfo,
+    contract_info, summarize, ApprovalSummary, ChangeSummary, CommandKind, EvidenceSummary, Report,
+    TargetInfo,
 };
 use crate::rules;
 
@@ -49,6 +50,80 @@ pub fn check(request: &Request<'_>) -> Report {
         None,
         None,
     )
+}
+
+/// Scope and budget check that also compares `candidate` with the trusted
+/// contract in `request`. The request must already use the trusted contract:
+/// a candidate contract is never the evaluation policy.
+pub fn check_with_candidate(
+    request: &Request<'_>,
+    candidate: &Contract,
+    candidate_path: &str,
+) -> Report {
+    let report = check(request);
+    with_candidate_comparison(
+        report,
+        CommandKind::Check,
+        request.contract,
+        candidate,
+        candidate_path,
+    )
+}
+
+/// Full convergence evaluation with evidence and an optional approval, plus
+/// the trusted-vs-candidate contract comparison.
+pub fn converge_with_candidate(
+    request: &Request<'_>,
+    evidence: Option<&Evidence>,
+    approval: Option<&Approval>,
+    candidate: &Contract,
+    candidate_path: &str,
+) -> Report {
+    let report = converge(request, evidence, approval);
+    with_candidate_comparison(
+        report,
+        CommandKind::Converge,
+        request.contract,
+        candidate,
+        candidate_path,
+    )
+}
+
+/// Append conservative contract-weakening diagnostics to an existing report.
+///
+/// A weakening is never a pass and is never resolved by an unauthenticated
+/// approval record in the same run: it is handed to owner review.
+fn with_candidate_comparison(
+    mut report: Report,
+    command: CommandKind,
+    trusted: &Contract,
+    candidate: &Contract,
+    candidate_path: &str,
+) -> Report {
+    let weakenings = find_weakenings(trusted, candidate);
+    if weakenings.is_empty() {
+        return report;
+    }
+    for weakening in weakenings {
+        report.diagnostics.push(Diagnostic::new(
+            rules::CONTRACT_WEAKENED,
+            Severity::Error,
+            State::ApprovalRequired,
+            None,
+            format!(
+                "candidate contract {candidate_path} weakens the trusted contract ({})",
+                weakening.field
+            ),
+            weakening.detail,
+            "obtain owner review of the contract change; do not treat the candidate contract as trusted",
+        ));
+    }
+    report
+        .diagnostics
+        .sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+    report.diagnostics.dedup();
+    report.summary = summarize(command, &report.diagnostics);
+    report
 }
 
 /// Full convergence evaluation with evidence and an optional approval.

@@ -19,7 +19,9 @@ use quality_scope_analyzer::evidence::{Evidence, EvidenceError};
 use quality_scope_analyzer::report::{
     contract_info, CommandKind, ContractInfo, Report, TargetInfo,
 };
-use quality_scope_analyzer::{check, converge, rules, Request};
+use quality_scope_analyzer::{
+    check, check_with_candidate, converge, converge_with_candidate, rules, Request,
+};
 use quality_scope_contract::{Contract, ContractError, LoadedContract};
 
 const APPROVAL_SCHEMA_VERSION: u32 = 1;
@@ -65,6 +67,11 @@ enum Commands {
         /// Candidate HEAD commit.
         #[arg(long)]
         head: String,
+        /// Trusted contract to evaluate under and compare the candidate
+        /// contract against. The candidate contract is never the policy when
+        /// this is supplied.
+        #[arg(long, value_name = "PATH")]
+        trusted_contract: Option<PathBuf>,
     },
     /// Decide whether the candidate may converge, using evidence and approval.
     Converge {
@@ -78,6 +85,11 @@ enum Commands {
         /// Approval record for this HEAD and contract.
         #[arg(long)]
         approval: Option<PathBuf>,
+        /// Trusted contract to evaluate under and compare the candidate
+        /// contract against. The candidate contract is never the policy when
+        /// this is supplied.
+        #[arg(long, value_name = "PATH")]
+        trusted_contract: Option<PathBuf>,
     },
     /// Contract utilities.
     Contract {
@@ -113,14 +125,25 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> i32 {
     match &cli.command {
-        Commands::Check { base, head } => {
-            run_scope(&cli, CommandKind::Check, base, head, None, None)
-        }
+        Commands::Check {
+            base,
+            head,
+            trusted_contract,
+        } => run_scope(
+            &cli,
+            CommandKind::Check,
+            base,
+            head,
+            None,
+            None,
+            trusted_contract.as_deref(),
+        ),
         Commands::Converge {
             base,
             head,
             evidence,
             approval,
+            trusted_contract,
         } => run_scope(
             &cli,
             CommandKind::Converge,
@@ -128,6 +151,7 @@ fn run(cli: Cli) -> i32 {
             head,
             evidence.as_deref(),
             approval.as_deref(),
+            trusted_contract.as_deref(),
         ),
         Commands::Contract { command } => run_contract(&cli, command),
         Commands::Approve {
@@ -145,6 +169,7 @@ fn run_scope(
     head: &str,
     evidence_path: Option<&Path>,
     approval_path: Option<&Path>,
+    trusted_contract_path: Option<&Path>,
 ) -> i32 {
     let contract_display = cli.contract.display().to_string();
     let loaded = match Contract::load(&cli.contract) {
@@ -162,7 +187,29 @@ fn run_scope(
             return emit(&report, cli.format);
         }
     };
-    let info = loaded_info(&loaded);
+    // A trusted contract is the evaluation policy; the candidate contract is
+    // only compared against it. An unreadable trusted contract is never a
+    // success.
+    let trusted = match trusted_contract_path {
+        None => None,
+        Some(path) => match Contract::load(path) {
+            Ok(trusted) => Some(trusted),
+            Err(err) => {
+                let (rule, message) = contract_error(&err);
+                let report = Report::invalid_input(
+                    command,
+                    ContractInfo::unloaded(&path.display().to_string()),
+                    TargetInfo::requested(base),
+                    TargetInfo::requested(head),
+                    rule,
+                    format!("trusted contract: {message}"),
+                );
+                return emit(&report, cli.format);
+            }
+        },
+    };
+    let policy = trusted.as_ref().unwrap_or(&loaded);
+    let info = loaded_info(policy);
     let repo = match GitRepository::discover(&cli.repo) {
         Ok(repo) => repo,
         Err(err) => {
@@ -245,16 +292,27 @@ fn run_scope(
     };
 
     let request = Request {
-        contract: &loaded.contract,
-        contract_path: contract_display,
-        contract_digest: loaded.digest.clone(),
+        contract: &policy.contract,
+        contract_path: policy.path.display().to_string(),
+        contract_digest: policy.digest.clone(),
         base_requested: base.to_string(),
         head_requested: head.to_string(),
         changes: &changes,
     };
-    let report = match command {
-        CommandKind::Check => check(&request),
-        CommandKind::Converge => converge(&request, evidence.as_ref(), approval.as_ref()),
+    let has_trusted = trusted.is_some();
+    let report = match (command, has_trusted) {
+        (CommandKind::Check, false) => check(&request),
+        (CommandKind::Converge, false) => converge(&request, evidence.as_ref(), approval.as_ref()),
+        (CommandKind::Check, true) => {
+            check_with_candidate(&request, &loaded.contract, &contract_display)
+        }
+        (CommandKind::Converge, true) => converge_with_candidate(
+            &request,
+            evidence.as_ref(),
+            approval.as_ref(),
+            &loaded.contract,
+            &contract_display,
+        ),
     };
     emit(&report, cli.format)
 }
