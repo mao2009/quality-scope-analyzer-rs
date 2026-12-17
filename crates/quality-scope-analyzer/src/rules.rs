@@ -7,6 +7,8 @@
 // Input / contract
 pub const CONTRACT_INVALID: &str = "QSA-CONTRACT-001";
 pub const CONTRACT_UNSUPPORTED_SCHEMA: &str = "QSA-CONTRACT-002";
+// The candidate contract is weaker than the trusted contract.
+pub const CONTRACT_WEAKENED: &str = "QSA-CONTRACT-003";
 pub const GIT_ERROR: &str = "QSA-GIT-001";
 pub const GIT_COMMIT_NOT_FOUND: &str = "QSA-GIT-002";
 pub const GIT_MALFORMED_DIFF: &str = "QSA-GIT-003";

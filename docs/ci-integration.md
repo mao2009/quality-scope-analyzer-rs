@@ -27,14 +27,18 @@ git show "$BASE:quality-scope.toml" > .trusted/quality-scope.toml
 
 # 3. Approval from a protected environment / external approval system.
 
+# The candidate contract is only compared; the trusted one is the policy.
+git show "$HEAD:quality-scope.toml" > .trusted/candidate-quality-scope.toml
+
 quality-scope \
-  --contract .trusted/quality-scope.toml \
+  --contract .trusted/candidate-quality-scope.toml \
   --format json \
   converge \
   --base "$BASE" \
   --head "$HEAD" \
   --evidence .trusted/evidence/evidence.json \
-  --approval .trusted/approval/approval.json
+  --approval .trusted/approval/approval.json \
+  --trusted-contract .trusted/quality-scope.toml
 ```
 
 A complete example is in

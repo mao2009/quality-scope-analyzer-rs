@@ -457,3 +457,138 @@ fn malformed_approval_is_exit_2() {
     assert_eq!(value["summary"]["state"], "INVALID_INPUT");
     assert_eq!(value["diagnostics"][0]["rule_id"], "QSA-APPROVAL-004");
 }
+
+#[test]
+fn candidate_contract_can_weaken_its_own_policy_without_a_trusted_baseline() {
+    // Demonstrates the gap: with only --contract, a candidate's own weakened
+    // contract is used as the policy, so an out-of-scope file passes.
+    let fixture = Fixture::new();
+    fixture.write("trusted.toml", TRUSTED_CONTRACT);
+    fixture.write_contract(WEAKENED_CONTRACT);
+    fixture.commit("trusted contract at base");
+    fixture.write("scripts/tool.sh", "#!/bin/sh\n");
+    fixture.commit("candidate change");
+    let (code, report, _) = fixture.run_json(&[
+        "--contract",
+        "quality-scope.toml",
+        "check",
+        "--base",
+        "HEAD~1",
+        "--head",
+        "HEAD",
+    ]);
+    assert_eq!(code, 0, "{}", report);
+    assert_eq!(report["summary"]["state"], "PASS");
+}
+
+#[test]
+fn trusted_contract_detects_weakening_and_keeps_the_trusted_scope() {
+    let fixture = Fixture::new();
+    fixture.write("trusted.toml", TRUSTED_CONTRACT);
+    fixture.write_contract(WEAKENED_CONTRACT);
+    fixture.commit("trusted contract at base");
+    fixture.write("scripts/tool.sh", "#!/bin/sh\n");
+    let head = fixture.commit("candidate change");
+    let (code, report, _) = fixture.run_json(&[
+        "--contract",
+        "quality-scope.toml",
+        "check",
+        "--base",
+        "HEAD~1",
+        "--head",
+        &head,
+        "--trusted-contract",
+        "trusted.toml",
+    ]);
+    assert_eq!(code, 1, "{}", report);
+    assert_eq!(report["summary"]["state"], "SCOPE_VIOLATION");
+    assert_eq!(report["contract"]["path"], "trusted.toml");
+    let rules: Vec<&str> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["rule_id"].as_str().unwrap())
+        .collect();
+    assert!(rules.contains(&"QSA-SCOPE-002"), "{rules:?}");
+    assert!(rules.contains(&"QSA-CONTRACT-003"), "{rules:?}");
+}
+
+#[test]
+fn unchanged_contract_against_trusted_is_not_weakened() {
+    let fixture = Fixture::new();
+    fixture.write("trusted.toml", TRUSTED_CONTRACT);
+    fixture.write_contract(TRUSTED_CONTRACT);
+    fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { println!(\"ok\"); }\n");
+    let head = fixture.commit("change");
+    let (code, report, _) = fixture.run_json(&[
+        "--contract",
+        "quality-scope.toml",
+        "check",
+        "--base",
+        "HEAD~1",
+        "--head",
+        &head,
+        "--trusted-contract",
+        "trusted.toml",
+    ]);
+    assert_eq!(code, 0, "{}", report);
+    assert_eq!(report["summary"]["state"], "PASS");
+}
+
+#[test]
+fn unreadable_trusted_contract_is_not_success() {
+    let fixture = Fixture::new();
+    fixture.write_contract(TRUSTED_CONTRACT);
+    fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() {}\n");
+    let head = fixture.commit("change");
+    let (code, report, _) = fixture.run_json(&[
+        "--contract",
+        "quality-scope.toml",
+        "check",
+        "--base",
+        "HEAD~1",
+        "--head",
+        &head,
+        "--trusted-contract",
+        "missing.toml",
+    ]);
+    assert_eq!(code, 2, "{}", report);
+    assert_eq!(report["summary"]["state"], "INVALID_INPUT");
+    assert_eq!(report["diagnostics"][0]["rule_id"], "QSA-CONTRACT-001");
+}
+
+const TRUSTED_CONTRACT: &str = r#"
+schema_version = 1
+
+[issue]
+id = "1"
+
+[change]
+allowed_paths = ["src/**", "quality-scope.toml"]
+forbidden_paths = ["scripts/**"]
+max_changed_files = 2
+max_added_lines = 20
+max_deleted_lines = 20
+
+[checks]
+required = ["test"]
+"#;
+
+const WEAKENED_CONTRACT: &str = r#"
+schema_version = 1
+
+[issue]
+id = "1"
+
+[change]
+allowed_paths = ["**"]
+forbidden_paths = []
+max_changed_files = 100
+max_added_lines = 1000
+max_deleted_lines = 1000
+
+[checks]
+required = ["smoke"]
+"#;
