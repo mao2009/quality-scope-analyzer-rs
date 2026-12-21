@@ -4,82 +4,218 @@
   "title": "quality-scope machine-readable report",
   "description": "Versioned JSON output of `quality-scope check|converge --format json`. The same input always produces byte-identical output (diagnostics are sorted, no timestamps are emitted).",
   "type": "object",
-  "required": ["schema_version", "command", "tool", "contract", "base", "head", "summary", "diagnostics"],
+  "required": [
+    "schema_version",
+    "command",
+    "tool",
+    "contract",
+    "base",
+    "head",
+    "summary",
+    "diagnostics"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema_version": { "const": 1 },
-    "command": { "enum": ["check", "converge"] },
+    "schema_version": {
+      "const": 1
+    },
+    "command": {
+      "enum": [
+        "check",
+        "converge"
+      ]
+    },
     "tool": {
       "type": "object",
-      "required": ["name", "version"],
+      "required": [
+        "name",
+        "version"
+      ],
       "additionalProperties": false,
       "properties": {
-        "name": { "const": "quality-scope" },
-        "version": { "type": "string" }
+        "name": {
+          "const": "quality-scope"
+        },
+        "version": {
+          "type": "string"
+        }
       }
     },
     "contract": {
       "type": "object",
-      "required": ["path", "digest", "issue_id", "schema_version"],
+      "required": [
+        "path",
+        "digest",
+        "issue_id",
+        "schema_version"
+      ],
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "string" },
-        "digest": { "type": ["string", "null"] },
-        "issue_id": { "type": ["string", "null"] },
-        "schema_version": { "type": ["integer", "null"] }
+        "path": {
+          "type": "string"
+        },
+        "digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issue_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_version": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
       }
     },
-    "base": { "$ref": "#/$defs/target" },
-    "head": { "$ref": "#/$defs/target" },
+    "base": {
+      "$ref": "#/$defs/target"
+    },
+    "head": {
+      "$ref": "#/$defs/target"
+    },
     "changes": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": false,
-      "required": ["changed_files", "added_lines", "deleted_lines", "binary_files", "line_counts_complete", "dependency_manifests"],
+      "required": [
+        "changed_files",
+        "added_lines",
+        "deleted_lines",
+        "binary_files",
+        "line_counts_complete",
+        "dependency_manifests"
+      ],
       "properties": {
-        "changed_files": { "type": "integer", "minimum": 0 },
-        "added_lines": { "type": "integer", "minimum": 0 },
-        "deleted_lines": { "type": "integer", "minimum": 0 },
-        "binary_files": { "type": "integer", "minimum": 0 },
-        "line_counts_complete": { "type": "boolean" },
-        "dependency_manifests": { "type": "array", "items": { "type": "string" } }
+        "changed_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "added_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deleted_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "binary_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "line_counts_complete": {
+          "type": "boolean"
+        },
+        "dependency_manifests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "evidence": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": false,
-      "required": ["head_sha", "contract_digest", "check_ids"],
+      "required": [
+        "head_sha",
+        "contract_digest",
+        "check_ids"
+      ],
       "properties": {
-        "head_sha": { "type": "string" },
-        "contract_digest": { "type": "string" },
-        "check_ids": { "type": "array", "items": { "type": "string" } }
+        "head_sha": {
+          "type": "string"
+        },
+        "contract_digest": {
+          "type": "string"
+        },
+        "check_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "approval": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": false,
-      "required": ["head_sha", "contract_digest", "approved_by", "authenticated"],
+      "required": [
+        "head_sha",
+        "contract_digest",
+        "approved_by",
+        "authenticated"
+      ],
       "properties": {
-        "head_sha": { "type": "string" },
-        "contract_digest": { "type": "string" },
-        "approved_by": { "type": "string" },
-        "authenticated": { "type": "boolean" }
+        "head_sha": {
+          "type": "string"
+        },
+        "contract_digest": {
+          "type": "string"
+        },
+        "approved_by": {
+          "type": "string"
+        },
+        "authenticated": {
+          "type": "boolean"
+        }
       }
     },
     "summary": {
       "type": "object",
-      "required": ["state", "exit_code", "counts"],
+      "required": [
+        "state",
+        "exit_code",
+        "counts"
+      ],
       "additionalProperties": false,
       "properties": {
-        "state": { "$ref": "#/$defs/state" },
-        "exit_code": { "enum": [0, 1, 2, 3] },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
         "counts": {
           "type": "object",
-          "required": ["errors", "warnings", "infos"],
+          "required": [
+            "errors",
+            "warnings",
+            "infos"
+          ],
           "additionalProperties": false,
           "properties": {
-            "errors": { "type": "integer", "minimum": 0 },
-            "warnings": { "type": "integer", "minimum": 0 },
-            "infos": { "type": "integer", "minimum": 0 }
+            "errors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "infos": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         }
       }
@@ -88,16 +224,288 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["rule_id", "severity", "state", "path", "message", "reason", "action"],
+        "required": [
+          "rule_id",
+          "severity",
+          "state",
+          "path",
+          "message",
+          "reason",
+          "action"
+        ],
         "additionalProperties": false,
         "properties": {
-          "rule_id": { "type": "string", "pattern": "^QSA-[A-Z]+-[0-9]{3}$" },
-          "severity": { "enum": ["error", "warning", "info"] },
-          "state": { "$ref": "#/$defs/state" },
-          "path": { "type": ["string", "null"] },
-          "message": { "type": "string" },
-          "reason": { "type": "string" },
-          "action": { "type": "string" }
+          "rule_id": {
+            "type": "string",
+            "pattern": "^QSA-[A-Z]+-[0-9]{3}$"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "state": {
+            "$ref": "#/$defs/state"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stable subject (check id or contract field) used for finding identity."
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "Findings derived from diagnostics. Identity uses rule id, target and evidence/check ids only (never prose).",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "rule_id",
+          "target",
+          "evidence",
+          "severity",
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^qsf-[0-9a-f]{32}$"
+          },
+          "rule_id": {
+            "type": "string",
+            "pattern": "^QSA-[A-Z]+-[0-9]{3}$"
+          },
+          "target": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "state": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    "convergence": {
+      "type": "object",
+      "description": "Round history, follow-up, residual-risk, freeze and final-review analysis. Present when convergence history options are used.",
+      "additionalProperties": false,
+      "required": [
+        "round",
+        "previous_reports",
+        "initial_findings",
+        "resolved",
+        "unresolved",
+        "recurring",
+        "duplicate",
+        "new_findings",
+        "follow_up_transfers",
+        "residual_risks",
+        "severity_trend",
+        "minor_churn",
+        "decision",
+        "blocking_findings",
+        "unapproved_major",
+        "accepted_residual_risks",
+        "rejected_waivers"
+      ],
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previous_reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "initial_findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recurring": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "new_findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "follow_up_transfers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "residual_risks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "severity_trend": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "error",
+            "warning",
+            "info",
+            "direction"
+          ],
+          "properties": {
+            "error": {
+              "type": "integer"
+            },
+            "warning": {
+              "type": "integer"
+            },
+            "info": {
+              "type": "integer"
+            },
+            "direction": {
+              "enum": [
+                "improving",
+                "stable",
+                "worsening"
+              ]
+            }
+          }
+        },
+        "minor_churn": {
+          "type": "boolean"
+        },
+        "decision": {
+          "enum": [
+            "MERGE_READY",
+            "NOT_READY"
+          ]
+        },
+        "blocking_findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unapproved_major": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "accepted_residual_risks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rejected_waivers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "freeze": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "escapes",
+            "docs_only",
+            "tests_only"
+          ],
+          "properties": {
+            "since": {
+              "type": "string"
+            },
+            "escapes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "class",
+                  "forbidden"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "class": {
+                    "enum": [
+                      "product_code",
+                      "docs_only",
+                      "tests_only"
+                    ]
+                  },
+                  "forbidden": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "docs_only": {
+              "type": "boolean"
+            },
+            "tests_only": {
+              "type": "boolean"
+            }
+          }
+        },
+        "final_review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "head_sha",
+            "matches_head"
+          ],
+          "properties": {
+            "head_sha": {
+              "type": "string"
+            },
+            "matches_head": {
+              "type": "boolean"
+            }
+          }
         }
       }
     }
@@ -105,11 +513,21 @@
   "$defs": {
     "target": {
       "type": "object",
-      "required": ["requested", "resolved"],
+      "required": [
+        "requested",
+        "resolved"
+      ],
       "additionalProperties": false,
       "properties": {
-        "requested": { "type": "string" },
-        "resolved": { "type": ["string", "null"] }
+        "requested": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "state": {

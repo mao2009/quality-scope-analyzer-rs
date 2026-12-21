@@ -19,6 +19,10 @@ pub struct Contract {
     pub convergence: ConvergencePolicy,
     #[serde(default)]
     pub approval: ApprovalPolicy,
+    #[serde(default)]
+    pub freeze: FreezePolicy,
+    #[serde(default)]
+    pub follow_ups: FollowUpPolicy,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -78,6 +82,40 @@ pub struct ApprovalPolicy {
     /// applies.
     #[serde(default)]
     pub required: bool,
+}
+
+/// Release-freeze policy.
+///
+/// While a freeze is active, only `allowed_paths` may change; every other
+/// changed path is a freeze escape. `forbidden_paths` always wins over
+/// `allowed_paths`. The policy is only consulted by `check`/`converge` when
+/// the freeze is enabled (or `--freeze-since` is supplied).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FreezePolicy {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Revision the freeze started at. When absent, the whole `base..head`
+    /// change is treated as post-freeze.
+    #[serde(default)]
+    pub since: Option<String>,
+    /// Path exceptions permitted during the freeze. An empty list means no
+    /// change is permitted.
+    #[serde(default)]
+    pub allowed_paths: Vec<String>,
+    /// Paths that may never change during the freeze, even if allowed.
+    #[serde(default)]
+    pub forbidden_paths: Vec<String>,
+}
+
+/// Follow-up transfer policy.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FollowUpPolicy {
+    /// Issue targets that a follow-up may reference. Empty means any
+    /// non-empty target is accepted (format is still validated).
+    #[serde(default)]
+    pub allowed_targets: Vec<String>,
 }
 
 /// Conservative default manifest list.

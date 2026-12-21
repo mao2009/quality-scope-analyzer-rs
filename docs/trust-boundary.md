@@ -29,6 +29,11 @@ those inputs, and it cannot stop an AI agent from running.
 - **Dependency semantics.** It detects manifest file changes, not what
   dependency was added or whether it is needed.
 - **That an agent stops.** Nothing here executes or terminates an agent.
+- **That a previous report, convergence record or final-review HEAD is
+  authentic.** `--previous-report`, `--convergence-record` and
+  `--final-review-head` are consistency inputs. A candidate can write them,
+  omit a round or claim a review HEAD. Keep them in a trusted artifact store
+  and let CI pass them, not the candidate branch.
 
 ## Threat model and required external controls
 
@@ -42,6 +47,9 @@ those inputs, and it cannot stop an AI agent from running.
 | Candidate edits the gate workflow | Same | Workflows from protected branches; required checks; environment protection |
 | HEAD changes after approval | `APPROVAL_STALE` | Re-review and re-approval |
 | Evidence from an older HEAD | `EVIDENCE_STALE` | Rerun checks |
+| HEAD changes after the final review | `QSA-REVIEW-001` / `NOT_READY` | Re-run the independent review on the new HEAD |
+| Transferred finding is still blocking, or target is unapproved | `QSA-FOLLOWUP-004` / `QSA-FOLLOWUP-003` | Owner decides; never auto-waive |
+| Change after release freeze | `QSA-FREEZE-001` | Revert, or get an owner-approved contract exception |
 
 ## Recommended layering
 

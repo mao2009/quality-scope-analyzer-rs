@@ -70,6 +70,35 @@
       "properties": {
         "required": { "type": "boolean", "default": false }
       }
+    },
+    "freeze": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "since": { "type": ["string", "null"], "default": null },
+        "allowed_paths": {
+          "type": "array",
+          "default": [],
+          "items": { "$ref": "#/$defs/pathPattern" }
+        },
+        "forbidden_paths": {
+          "type": "array",
+          "default": [],
+          "items": { "$ref": "#/$defs/pathPattern" }
+        }
+      }
+    },
+    "follow_ups": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed_targets": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
     }
   },
   "$defs": {

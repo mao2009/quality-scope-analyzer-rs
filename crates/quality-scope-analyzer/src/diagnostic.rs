@@ -1,13 +1,13 @@
 //! Diagnostics and the overall result state.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Overall result state.
 ///
 /// The variants are ordered from most to least severe for summary
 /// precedence. A summary state is the most severe state contributed by any
 /// diagnostic (or PASS / CONVERGENCE_ELIGIBLE when there are none).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum State {
     InvalidInput,
@@ -70,7 +70,7 @@ impl State {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Error,
@@ -88,12 +88,16 @@ impl Severity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
     pub rule_id: String,
     pub severity: Severity,
     pub state: State,
     pub path: Option<String>,
+    /// Stable subject of the diagnostic (a check id or contract field), when
+    /// one exists. It is part of the finding identity; it is never prose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     pub message: String,
     pub reason: String,
     pub action: String,
@@ -115,10 +119,18 @@ impl Diagnostic {
             severity,
             state,
             path: path.map(ToString::to_string),
+            subject: None,
             message: message.into(),
             reason: reason.into(),
             action: action.into(),
         }
+    }
+
+    /// Attach the stable subject used for finding identity (a check id or a
+    /// contract field name).
+    pub fn with_subject(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
     }
 
     /// Deterministic ordering key: rule id, path, message, state.

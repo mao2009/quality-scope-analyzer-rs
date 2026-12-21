@@ -592,3 +592,160 @@ max_deleted_lines = 1000
 [checks]
 required = ["smoke"]
 "#;
+
+#[test]
+fn converge_history_transfer_and_post_review_head() {
+    let fixture = Fixture::new();
+    fixture.write_contract(&format!("{CONTRACT}\n[approval]\nrequired = true\n"));
+    let base = fixture.commit("base");
+    fixture.write(
+        "Cargo.toml",
+        "[package]\nname = \"fixture\"\nversion = \"0.2.0\"\n",
+    );
+    let head = fixture.commit("manifest change");
+    let digest = fixture.digest();
+    let evidence = fixture.write_evidence(&head, &digest, &[("fmt", "pass"), ("test", "pass")]);
+    let approval = fixture.write_approval(&head, &digest);
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+        "--approval",
+        approval.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0);
+    let finding_id = value["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["rule_id"] == "QSA-SCOPE-003")
+        .and_then(|finding| finding["id"].as_str())
+        .expect("manifest finding")
+        .to_string();
+
+    let record = format!(
+        r#"{{"schema_version":1,"head_sha":"{head}","contract_digest":"{digest}","follow_ups":[{{"finding_id":"{finding_id}","disposition":"transferred","owner":"owner","reason":"next release","target_issue":"6","head_sha":"{head}","contract_digest":"{digest}"}}]}}"#
+    );
+    fixture.write("record.json", &record);
+    let record_path = fixture.path().join("record.json");
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+        "--approval",
+        approval.to_str().unwrap(),
+        "--convergence-record",
+        record_path.to_str().unwrap(),
+        "--final-review-head",
+        &head,
+    ]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["convergence"]["decision"], "MERGE_READY");
+    assert_eq!(value["convergence"]["follow_up_transfers"], 1);
+
+    // The final review happened before the current HEAD: re-verification.
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--evidence",
+        evidence.to_str().unwrap(),
+        "--approval",
+        approval.to_str().unwrap(),
+        "--convergence-record",
+        record_path.to_str().unwrap(),
+        "--final-review-head",
+        &base,
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(value["summary"]["state"], "EVIDENCE_STALE");
+    assert_eq!(value["convergence"]["decision"], "NOT_READY");
+}
+
+#[test]
+fn freeze_since_rejects_post_freeze_product_change() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* after freeze */ }\n");
+    let head = fixture.commit("after freeze");
+
+    let (code, value, _) = fixture.run_json(&[
+        "check",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--freeze-since",
+        &base,
+    ]);
+    assert_eq!(code, 1);
+    assert_eq!(value["convergence"]["decision"], "NOT_READY");
+    assert_eq!(
+        value["convergence"]["freeze"]["escapes"][0]["class"],
+        "product_code"
+    );
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["rule_id"] == "QSA-FREEZE-001"));
+}
+
+#[test]
+fn contract_freeze_exception_allows_the_path() {
+    let fixture = Fixture::new();
+    fixture.write_contract(&format!(
+        "{CONTRACT}\n[freeze]\nenabled = true\nallowed_paths = [\"src/**\"]\n"
+    ));
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* frozen but allowed */ }\n");
+    let head = fixture.commit("allowed during freeze");
+
+    let (code, value, _) = fixture.run_json(&["check", "--base", &base, "--head", &head]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["convergence"]["decision"], "MERGE_READY");
+    assert!(value["convergence"]["freeze"]["escapes"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn invalid_previous_report_is_exit_2() {
+    let fixture = Fixture::new();
+    fixture.write_contract(CONTRACT);
+    let base = fixture.commit("base");
+    fixture.write("src/lib.rs", "fn main() { /* change */ }\n");
+    let head = fixture.commit("change");
+    fixture.write("bad-report.json", "{ not json");
+    let bad = fixture.path().join("bad-report.json");
+
+    let (code, value, _) = fixture.run_json(&[
+        "converge",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--previous-report",
+        bad.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 2);
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["rule_id"] == "QSA-CONVERGENCE-001"));
+}

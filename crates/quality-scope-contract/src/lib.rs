@@ -17,8 +17,8 @@ pub mod paths;
 pub use compare::{find_weakenings, Weakening};
 pub use error::ContractError;
 pub use model::{
-    ApprovalPolicy, ChangePolicy, ChecksPolicy, Contract, ConvergencePolicy, Issue,
-    CONTRACT_SCHEMA_VERSION,
+    ApprovalPolicy, ChangePolicy, ChecksPolicy, Contract, ConvergencePolicy, FollowUpPolicy,
+    FreezePolicy, Issue, CONTRACT_SCHEMA_VERSION,
 };
 
 use std::path::{Path, PathBuf};
@@ -90,6 +90,8 @@ impl Contract {
             .iter()
             .chain(self.change.forbidden_paths.iter())
             .chain(self.change.dependency_manifests.iter())
+            .chain(self.freeze.allowed_paths.iter())
+            .chain(self.freeze.forbidden_paths.iter())
         {
             paths::validate_pattern(pattern).map_err(|reason| {
                 ContractError::Invalid(format!("invalid path pattern {pattern:?}: {reason}"))
@@ -99,6 +101,13 @@ impl Contract {
             return Err(ContractError::Invalid(
                 "change.dependency_manifests must not be empty".to_string(),
             ));
+        }
+        for target in &self.follow_ups.allowed_targets {
+            if target.trim().is_empty() {
+                return Err(ContractError::Invalid(
+                    "follow_ups.allowed_targets contains an empty target".to_string(),
+                ));
+            }
         }
         if self.checks.required.is_empty() {
             return Err(ContractError::Invalid(

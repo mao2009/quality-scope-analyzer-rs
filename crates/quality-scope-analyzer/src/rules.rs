@@ -37,3 +37,16 @@ pub const APPROVAL_REQUIRED: &str = "QSA-APPROVAL-001";
 pub const APPROVAL_MISSING: &str = "QSA-APPROVAL-002";
 pub const APPROVAL_HEAD_MISMATCH: &str = "QSA-APPROVAL-003";
 pub const APPROVAL_CONTRACT_MISMATCH: &str = "QSA-APPROVAL-005";
+
+// Convergence history / follow-up / residual risk / freeze / final review
+pub const CONVERGENCE_HISTORY_INVALID: &str = "QSA-CONVERGENCE-001";
+pub const CONVERGENCE_RECORD_INVALID: &str = "QSA-CONVERGENCE-005";
+pub const FOLLOWUP_INVALID: &str = "QSA-FOLLOWUP-001";
+pub const FOLLOWUP_STALE: &str = "QSA-FOLLOWUP-002";
+pub const FOLLOWUP_TARGET_UNAPPROVED: &str = "QSA-FOLLOWUP-003";
+pub const FOLLOWUP_BLOCKING: &str = "QSA-FOLLOWUP-004";
+pub const RESIDUAL_INVALID: &str = "QSA-RESIDUAL-001";
+pub const RESIDUAL_BLOCKING: &str = "QSA-RESIDUAL-002";
+pub const FREEZE_ESCAPE: &str = "QSA-FREEZE-001";
+pub const FREEZE_FORBIDDEN: &str = "QSA-FREEZE-002";
+pub const REVIEW_HEAD_MISMATCH: &str = "QSA-REVIEW-001";

@@ -37,6 +37,21 @@ The MVP deliberately stops at deterministic, observable facts.
 - **Working tree**: only read-only Git commands are used. Uncommitted changes
   are not part of the diff and are never modified.
 
+## Convergence analysis limits
+
+- **History is caller-supplied.** There is no report store; CI must pass the
+  previous reports in order. An omitted round is invisible.
+- **Dispositions are not authenticated.** A convergence record is a
+  consistency statement like an approval; see [trust-boundary.md](trust-boundary.md).
+- **`expires_at` is not evaluated.** The tool is deterministic and has no
+  notion of "now"; expiry must be enforced externally.
+- **MINOR churn is structural.** It only says that changed findings were
+  non-blocking; it does not judge whether the change was worthwhile.
+- **Path classification is a naming convention.** Docs/tests/product classes
+  are derived from path components and file extensions, not from content.
+- **Severity is never inferred.** A missing or unknown severity is a parse
+  error, not a default. The analyzer cannot decide a finding is "minor".
+
 ## Policy limits
 
 - Budgets are contract data. A budget excess requests approval; it does not

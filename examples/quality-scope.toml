@@ -35,3 +35,15 @@ require_approval = false
 [approval]
 # Require an approval regardless of budget/manifest exceptions.
 required = false
+
+[freeze]
+# Release freeze: only these path exceptions may change after `since`.
+# Leave disabled outside a release freeze.
+enabled = false
+# since = "<revision>"
+allowed_paths = ["docs/release-notes/**"]
+forbidden_paths = [".github/workflows/release.yml"]
+
+[follow_ups]
+# Issue targets a follow-up transfer may reference. Empty accepts any target.
+allowed_targets = []

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "command": "converge",
+  "head": { "requested": "round-3", "resolved": "3333333333333333333333333333333333333333" },
+  "contract": { "path": "quality-scope.toml", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "issue_id": "5", "schema_version": 1 },
+  "summary": { "state": "APPROVAL_REQUIRED", "exit_code": 3, "counts": { "errors": 0, "warnings": 1, "infos": 1 } },
+  "diagnostics": [
+    { "rule_id": "QSA-BUDGET-002", "severity": "warning", "state": "APPROVAL_REQUIRED", "path": null, "message": "added lines 12 exceed the budget 10", "reason": "budget", "action": "approve or reduce" },
+    { "rule_id": "QSA-SCOPE-004", "severity": "info", "state": "APPROVAL_REQUIRED", "path": "assets/logo.png", "message": "binary file changed; line counts are unavailable", "reason": "binary", "action": "review" }
+  ]
+}

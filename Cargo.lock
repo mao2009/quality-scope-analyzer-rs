@@ -292,6 +292,7 @@ dependencies = [
  "quality-scope-contract",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
 ]
 

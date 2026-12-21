@@ -15,6 +15,9 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use quality_scope_adapter_git::{GitError, GitRepository};
 use quality_scope_analyzer::approval::{Approval, ApprovalError};
+use quality_scope_analyzer::convergence::{
+    attach_convergence, ConvergenceInputs, ConvergenceRecord, FreezeInput, PreviousReport,
+};
 use quality_scope_analyzer::evidence::{Evidence, EvidenceError};
 use quality_scope_analyzer::report::{
     contract_info, CommandKind, ContractInfo, Report, TargetInfo,
@@ -72,8 +75,11 @@ enum Commands {
         /// this is supplied.
         #[arg(long, value_name = "PATH")]
         trusted_contract: Option<PathBuf>,
+        /// Treat changes after this revision as post-freeze changes (enables
+        /// the freeze even when the contract does not).
+        #[arg(long, value_name = "REV")]
+        freeze_since: Option<String>,
     },
-    /// Decide whether the candidate may converge, using evidence and approval.
     Converge {
         #[arg(long)]
         base: String,
@@ -90,8 +96,21 @@ enum Commands {
         /// this is supplied.
         #[arg(long, value_name = "PATH")]
         trusted_contract: Option<PathBuf>,
+        /// Previous machine-readable report, oldest first. Repeat for each
+        /// round.
+        #[arg(long = "previous-report", value_name = "PATH")]
+        previous_reports: Vec<PathBuf>,
+        /// Follow-up transfers and owner-approved residual risks.
+        #[arg(long, value_name = "PATH")]
+        convergence_record: Option<PathBuf>,
+        /// HEAD the final independent review was performed on.
+        #[arg(long, value_name = "REV")]
+        final_review_head: Option<String>,
+        /// Treat changes after this revision as post-freeze changes (enables
+        /// the freeze even when the contract does not).
+        #[arg(long, value_name = "REV")]
+        freeze_since: Option<String>,
     },
-    /// Contract utilities.
     Contract {
         #[command(subcommand)]
         command: ContractCommand,
@@ -118,6 +137,14 @@ enum ContractCommand {
     Digest,
 }
 
+#[derive(Debug, Default)]
+struct HistoryOptions {
+    previous_reports: Vec<PathBuf>,
+    convergence_record: Option<PathBuf>,
+    final_review_head: Option<String>,
+    freeze_since: Option<String>,
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     ExitCode::from(run(cli) as u8)
@@ -129,6 +156,7 @@ fn run(cli: Cli) -> i32 {
             base,
             head,
             trusted_contract,
+            freeze_since,
         } => run_scope(
             &cli,
             CommandKind::Check,
@@ -137,6 +165,10 @@ fn run(cli: Cli) -> i32 {
             None,
             None,
             trusted_contract.as_deref(),
+            &HistoryOptions {
+                freeze_since: freeze_since.clone(),
+                ..HistoryOptions::default()
+            },
         ),
         Commands::Converge {
             base,
@@ -144,6 +176,10 @@ fn run(cli: Cli) -> i32 {
             evidence,
             approval,
             trusted_contract,
+            previous_reports,
+            convergence_record,
+            final_review_head,
+            freeze_since,
         } => run_scope(
             &cli,
             CommandKind::Converge,
@@ -152,6 +188,12 @@ fn run(cli: Cli) -> i32 {
             evidence.as_deref(),
             approval.as_deref(),
             trusted_contract.as_deref(),
+            &HistoryOptions {
+                previous_reports: previous_reports.clone(),
+                convergence_record: convergence_record.clone(),
+                final_review_head: final_review_head.clone(),
+                freeze_since: freeze_since.clone(),
+            },
         ),
         Commands::Contract { command } => run_contract(&cli, command),
         Commands::Approve {
@@ -162,6 +204,7 @@ fn run(cli: Cli) -> i32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_scope(
     cli: &Cli,
     command: CommandKind,
@@ -170,6 +213,7 @@ fn run_scope(
     evidence_path: Option<&Path>,
     approval_path: Option<&Path>,
     trusted_contract_path: Option<&Path>,
+    history: &HistoryOptions,
 ) -> i32 {
     let contract_display = cli.contract.display().to_string();
     let loaded = match Contract::load(&cli.contract) {
@@ -291,6 +335,115 @@ fn run_scope(
         },
     };
 
+    let previous_reports = match history
+        .previous_reports
+        .iter()
+        .map(PreviousReport::load)
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(reports) => reports,
+        Err(err) => {
+            return emit(
+                &Report::invalid_input(
+                    command,
+                    info,
+                    TargetInfo::resolved(base, &base_sha),
+                    TargetInfo::resolved(head, &head_sha),
+                    rules::CONVERGENCE_HISTORY_INVALID,
+                    err.to_string(),
+                ),
+                cli.format,
+            )
+        }
+    };
+    let record = match history.convergence_record.as_deref() {
+        None => None,
+        Some(path) => match ConvergenceRecord::load(path) {
+            Ok(record) => Some(record),
+            Err(err) => {
+                return emit(
+                    &Report::invalid_input(
+                        command,
+                        info,
+                        TargetInfo::resolved(base, &base_sha),
+                        TargetInfo::resolved(head, &head_sha),
+                        rules::CONVERGENCE_RECORD_INVALID,
+                        err.to_string(),
+                    ),
+                    cli.format,
+                )
+            }
+        },
+    };
+    let final_review_head = match history.final_review_head.as_deref() {
+        None => None,
+        Some(rev) => match repo.resolve_commit(rev) {
+            Ok(sha) => Some(sha),
+            Err(err) => {
+                return emit_git_error(
+                    cli,
+                    command,
+                    info,
+                    base,
+                    head,
+                    Some(&base_sha),
+                    Some(&head_sha),
+                    &err,
+                )
+            }
+        },
+    };
+
+    // Freeze scope is evaluated against the changes after the freeze start,
+    // through the same read-only Git adapter.
+    let freeze_enabled = history.freeze_since.is_some() || policy.contract.freeze.enabled;
+    let mut freeze_since_resolved: Option<String> = None;
+    let mut freeze_changes = None;
+    if freeze_enabled {
+        let since_rev = history
+            .freeze_since
+            .clone()
+            .or_else(|| policy.contract.freeze.since.clone());
+        match since_rev {
+            Some(rev) => {
+                let since_sha = match repo.resolve_commit(&rev) {
+                    Ok(sha) => sha,
+                    Err(err) => {
+                        return emit_git_error(
+                            cli,
+                            command,
+                            info,
+                            base,
+                            head,
+                            Some(&base_sha),
+                            Some(&head_sha),
+                            &err,
+                        )
+                    }
+                };
+                match repo.diff(&since_sha, &head_sha) {
+                    Ok(freeze) => {
+                        freeze_since_resolved = Some(since_sha);
+                        freeze_changes = Some(freeze);
+                    }
+                    Err(err) => {
+                        return emit_git_error(
+                            cli,
+                            command,
+                            info,
+                            base,
+                            head,
+                            Some(&base_sha),
+                            Some(&head_sha),
+                            &err,
+                        )
+                    }
+                }
+            }
+            None => freeze_changes = Some(changes.clone()),
+        }
+    }
+
     let request = Request {
         contract: &policy.contract,
         contract_path: policy.path.display().to_string(),
@@ -300,7 +453,7 @@ fn run_scope(
         changes: &changes,
     };
     let has_trusted = trusted.is_some();
-    let report = match (command, has_trusted) {
+    let mut report = match (command, has_trusted) {
         (CommandKind::Check, false) => check(&request),
         (CommandKind::Converge, false) => converge(&request, evidence.as_ref(), approval.as_ref()),
         (CommandKind::Check, true) => {
@@ -314,6 +467,20 @@ fn run_scope(
             &contract_display,
         ),
     };
+
+    if command == CommandKind::Converge || freeze_changes.is_some() {
+        let freeze_input = freeze_changes.as_ref().map(|changes| FreezeInput {
+            since: freeze_since_resolved.clone(),
+            changes,
+        });
+        let inputs = ConvergenceInputs {
+            previous_reports: &previous_reports,
+            record: record.as_ref(),
+            final_review_head: final_review_head.as_deref(),
+            freeze: freeze_input,
+        };
+        attach_convergence(&mut report, &policy.contract, &inputs);
+    }
     emit(&report, cli.format)
 }
 

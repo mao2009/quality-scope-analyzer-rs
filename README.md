@@ -80,17 +80,17 @@ The working tree is never modified; only read-only Git commands are used.
 
 | Command | Purpose |
 | --- | --- |
-| `check --base REV --head REV [--trusted-contract FILE]` | Scope, forbidden paths, manifests, budgets. |
-| `converge --base REV --head REV --evidence FILE [--approval FILE] [--trusted-contract FILE]` | Full acceptance/convergence decision. |
+| `check --base REV --head REV [--trusted-contract FILE] [--freeze-since REV]` | Scope, forbidden paths, manifests, budgets, freeze scope. |
+| `converge --base REV --head REV --evidence FILE [--approval FILE] [--trusted-contract FILE] [--previous-report FILE]... [--convergence-record FILE] [--final-review-head REV] [--freeze-since REV]` | Full acceptance, round-history and merge-readiness decision. |
+| `contract validate` | Parse and validate the contract. |
+| `contract digest` | Print the SHA-256 digest of the raw contract bytes. |
+| `approve --head REV --approved-by NAME` | Emit an **unauthenticated** approval record. |
 
 With `--trusted-contract`, the change is evaluated under the trusted contract
 and the `--contract` file is only a candidate: any mechanically detectable
 weakening (wider allowed paths, removed forbidden paths, raised budgets,
 dropped checks or approval requirements) is `QSA-CONTRACT-003` and requires
 owner review. The candidate contract is never used as the policy.
-| `contract validate` | Parse and validate the contract. |
-| `contract digest` | Print the SHA-256 digest of the raw contract bytes. |
-| `approve --head REV --approved-by NAME` | Emit an **unauthenticated** approval record. |
 
 Global options: `--contract PATH`, `--repo PATH`, `--format human|json`.
 
@@ -130,6 +130,17 @@ quality-scope --contract quality-scope.toml converge \
 Only `"status": "pass"` satisfies a required check. `fail`, `error` and
 `skipped` are acceptance failures.
 
+### Convergence rounds, follow-ups and freeze
+
+Pass earlier machine-readable reports with `--previous-report` (repeatable,
+oldest first) to get round counts, resolved/recurring/new/duplicate findings
+and a severity trend. Finding identity uses stable fields only (rule id,
+target, evidence/check ids), never message prose. `--convergence-record`
+supplies follow-up transfers and owner-approved residual risks, and
+`--final-review-head` must equal the current HEAD before `MERGE_READY`.
+A contract `[freeze]` section (or `--freeze-since`) rejects changes outside
+the release-freeze scope. See [docs/convergence.md](docs/convergence.md).
+
 ## Trust boundary
 
 The CLI is a consistency checker. A candidate branch can edit its own
@@ -162,6 +173,7 @@ cargo +1.88 check --workspace --locked
 ## Documentation
 
 - [Contract reference](docs/contract-reference.md)
+- [Convergence, follow-ups and freeze](docs/convergence.md)
 - [Rule IDs and states](docs/rule-ids.md)
 - [Trust boundary](docs/trust-boundary.md)
 - [CI integration](docs/ci-integration.md)

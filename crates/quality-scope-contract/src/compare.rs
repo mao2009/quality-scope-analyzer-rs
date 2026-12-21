@@ -130,6 +130,50 @@ pub fn find_weakenings(trusted: &Contract, candidate: &Contract) -> Vec<Weakenin
         ));
     }
 
+    // Freeze: disabling it, widening its exceptions, removing its extra
+    // forbidden paths or moving/removing its start revision all relax it.
+    if trusted.freeze.enabled && !candidate.freeze.enabled {
+        out.push(Weakening::new(
+            "freeze.enabled",
+            "the release freeze is no longer enabled",
+        ));
+    }
+    for pattern in &candidate.freeze.allowed_paths {
+        if !trusted.freeze.allowed_paths.contains(pattern) {
+            out.push(Weakening::new(
+                "freeze.allowed_paths",
+                format!("freeze exception {pattern:?} was added"),
+            ));
+        }
+    }
+    for pattern in &trusted.freeze.forbidden_paths {
+        if !candidate.freeze.forbidden_paths.contains(pattern) {
+            out.push(Weakening::new(
+                "freeze.forbidden_paths",
+                format!("freeze forbidden path {pattern:?} was removed"),
+            ));
+        }
+    }
+    if trusted.freeze.since.is_some() && candidate.freeze.since != trusted.freeze.since {
+        out.push(Weakening::new(
+            "freeze.since",
+            format!(
+                "freeze start changed from {:?} to {:?}",
+                trusted.freeze.since, candidate.freeze.since
+            ),
+        ));
+    }
+
+    // Adding a follow-up target widens where findings may be transferred.
+    for target in &candidate.follow_ups.allowed_targets {
+        if !trusted.follow_ups.allowed_targets.contains(target) {
+            out.push(Weakening::new(
+                "follow_ups.allowed_targets",
+                format!("follow-up target {target:?} was added"),
+            ));
+        }
+    }
+
     out
 }
 
@@ -283,6 +327,27 @@ required = true
         let text = TRUSTED.replace(r#"id = "1""#, r#"id = "2""#);
         let candidate = Contract::parse(&text).unwrap();
         assert_eq!(fields(&candidate), ["issue.id"]);
+    }
+
+    #[test]
+    fn freeze_and_follow_up_relaxations_are_detected() {
+        let trusted = Contract::parse(&format!(
+            "{TRUSTED}\n[freeze]\nenabled = true\nsince = \"abc\"\nallowed_paths = [\"docs/release/**\"]\nforbidden_paths = [\"src/**\"]\n[follow_ups]\nallowed_targets = [\"6\"]\n"
+        ))
+        .unwrap();
+        let candidate = Contract::parse(&format!(
+            "{TRUSTED}\n[freeze]\nenabled = false\nallowed_paths = [\"docs/release/**\", \"src/**\"]\n[follow_ups]\nallowed_targets = [\"6\", \"7\"]\n"
+        ))
+        .unwrap();
+        let fields: Vec<&str> = find_weakenings(&trusted, &candidate)
+            .into_iter()
+            .map(|w| w.field)
+            .collect();
+        assert!(fields.contains(&"freeze.enabled"), "{fields:?}");
+        assert!(fields.contains(&"freeze.allowed_paths"), "{fields:?}");
+        assert!(fields.contains(&"freeze.forbidden_paths"), "{fields:?}");
+        assert!(fields.contains(&"freeze.since"), "{fields:?}");
+        assert!(fields.contains(&"follow_ups.allowed_targets"), "{fields:?}");
     }
 
     #[test]
