@@ -11,11 +11,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use quality_scope_adapter_git::ChangeSet;
-use quality_scope_contract::{digest::is_sha256_digest, paths, Contract};
+use quality_scope_contract::{
+    digest::{is_sha256_digest, sha256_digest},
+    paths, Contract,
+};
 
 use crate::diagnostic::{Diagnostic, Severity, State};
 use crate::evidence::is_full_commit_sha;
@@ -90,26 +92,23 @@ impl Finding {
 /// ids. Free-form prose (messages, reasons, actions) is deliberately excluded,
 /// so rewording a message never creates a new finding.
 pub fn finding_id(rule_id: &str, target: &str, evidence: &[String]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"quality-scope-finding-v1\0");
-    hasher.update(rule_id.as_bytes());
-    hasher.update([0]);
-    hasher.update(target.as_bytes());
-    hasher.update([0]);
+    let mut input = Vec::new();
+    input.extend_from_slice(b"quality-scope-finding-v1\0");
+    input.extend_from_slice(rule_id.as_bytes());
+    input.push(0);
+    input.extend_from_slice(target.as_bytes());
+    input.push(0);
     let mut evidence = evidence.to_vec();
     evidence.sort();
     evidence.dedup();
     for item in evidence {
-        hasher.update(item.as_bytes());
-        hasher.update([0]);
+        input.extend_from_slice(item.as_bytes());
+        input.push(0);
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(32);
-    for byte in digest.iter().take(16) {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    format!("qsf-{hex}")
+    // sha256_digest returns "sha256:<64 hex>"; keep the first 128 bits.
+    let digest = sha256_digest(&input);
+    let hex = digest.strip_prefix("sha256:").expect("digest prefix");
+    format!("qsf-{}", &hex[..32])
 }
 
 /// Unique findings for one report, in deterministic identity order.
