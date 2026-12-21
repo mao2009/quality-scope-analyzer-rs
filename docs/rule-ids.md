@@ -43,6 +43,7 @@ rule is documented as retired and its id is not reused.
 | `QSA-RESIDUAL-002` | `ACCEPTANCE_FAILED` | A residual risk targets a merge blocker. It is rejected (never accepted) and never unblocks. |
 | `QSA-FREEZE-001` | `SCOPE_VIOLATION` | A path changed outside the release-freeze scope. |
 | `QSA-FREEZE-002` | `SCOPE_VIOLATION` | A `freeze.forbidden_paths` path changed during the freeze. |
+| `QSA-FREEZE-003` | `INVALID_INPUT` | `--freeze-since` would relax the trusted contract's freeze period (descendant or unrelated start). |
 | `QSA-REVIEW-001` | `EVIDENCE_STALE` | `--final-review-head` differs from the current HEAD; re-verification is required. |
 
 The convergence report also has a `decision` field: `MERGE_READY` only when the

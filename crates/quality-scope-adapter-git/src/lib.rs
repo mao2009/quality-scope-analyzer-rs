@@ -284,6 +284,36 @@ impl GitRepository {
         Ok(sha.to_string())
     }
 
+    /// Whether `ancestor` is an ancestor of (or equal to) `descendant`.
+    ///
+    /// Read-only: uses `git merge-base --is-ancestor`. Both revisions are
+    /// resolved to full commit ids first, so they can never be interpreted as
+    /// options.
+    pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, GitError> {
+        let ancestor = self.resolve_commit(ancestor)?;
+        let descendant = self.resolve_commit(descendant)?;
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.root)
+            .args(["merge-base", "--is-ancestor", &ancestor, &descendant])
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .output()
+            .map_err(|err| GitError::CommandFailed {
+                command: "git merge-base --is-ancestor".to_string(),
+                message: err.to_string(),
+            })?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            // merge-base --is-ancestor exits 1 for "not an ancestor", which
+            // also covers unrelated commits.
+            Some(1) => Ok(false),
+            _ => Err(GitError::CommandFailed {
+                command: "git merge-base --is-ancestor".to_string(),
+                message: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            }),
+        }
+    }
+
     /// Diff two commits (both resolved to full ids) without touching the
     /// working tree.
     pub fn diff(&self, base: &str, head: &str) -> Result<ChangeSet, GitError> {

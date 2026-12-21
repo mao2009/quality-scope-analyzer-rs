@@ -749,3 +749,64 @@ fn invalid_previous_report_is_exit_2() {
         .iter()
         .any(|d| d["rule_id"] == "QSA-CONVERGENCE-001"));
 }
+
+#[test]
+fn cli_freeze_start_cannot_relax_a_trusted_freeze() {
+    let fixture = Fixture::new();
+    let base = fixture.commit("base");
+    let freeze_start = fixture.commit("freeze start");
+    fixture.write("src/frozen/file.rs", "frozen\n");
+    let forbidden_change = fixture.commit("forbidden change during freeze");
+    let head = fixture.commit("head");
+    // The trusted contract is an untracked input, so it is not part of the
+    // change under test.
+    fixture.write(
+        "trusted-freeze.toml",
+        &format!(
+            "{CONTRACT}\n[freeze]\nenabled = true\nsince = \"{freeze_start}\"\nforbidden_paths = [\"src/frozen/**\"]\n"
+        ),
+    );
+    let contract_path = fixture.path().join("trusted-freeze.toml");
+
+    // Passing a descendant commit as the CLI freeze start would skip the
+    // forbidden change: that must be rejected, not accepted.
+    let (code, value, _) = fixture.run_json(&[
+        "--contract",
+        contract_path.to_str().unwrap(),
+        "check",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--freeze-since",
+        &forbidden_change,
+    ]);
+    assert_eq!(code, 2, "{value}");
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["rule_id"] == "QSA-FREEZE-003"));
+
+    // The same start and an earlier ancestor keep the trusted freeze period.
+    for start in [&freeze_start, &base] {
+        let (code, value, _) = fixture.run_json(&[
+            "--contract",
+            contract_path.to_str().unwrap(),
+            "check",
+            "--base",
+            &base,
+            "--head",
+            &head,
+            "--freeze-since",
+            start,
+        ]);
+        assert_eq!(code, 1, "{value}");
+        assert_eq!(value["convergence"]["decision"], "NOT_READY");
+        assert!(value["convergence"]["freeze"]["escapes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|escape| escape["path"] == "src/frozen/file.rs"));
+    }
+}

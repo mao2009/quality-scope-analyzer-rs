@@ -164,13 +164,25 @@ pub fn find_weakenings(trusted: &Contract, candidate: &Contract) -> Vec<Weakenin
         ));
     }
 
-    // Adding a follow-up target widens where findings may be transferred.
-    for target in &candidate.follow_ups.allowed_targets {
-        if !trusted.follow_ups.allowed_targets.contains(target) {
+    // `allowed_targets` is a restriction list: an empty list means "any
+    // target". Removing the restriction or adding a target widens the policy;
+    // a proper subset (or adding a restriction to an empty trusted list) is
+    // stricter.
+    if !trusted.follow_ups.allowed_targets.is_empty() {
+        if candidate.follow_ups.allowed_targets.is_empty() {
             out.push(Weakening::new(
                 "follow_ups.allowed_targets",
-                format!("follow-up target {target:?} was added"),
+                "every follow-up target restriction was removed",
             ));
+        } else {
+            for target in &candidate.follow_ups.allowed_targets {
+                if !trusted.follow_ups.allowed_targets.contains(target) {
+                    out.push(Weakening::new(
+                        "follow_ups.allowed_targets",
+                        format!("follow-up target {target:?} was added"),
+                    ));
+                }
+            }
         }
     }
 
@@ -348,6 +360,38 @@ required = true
         assert!(fields.contains(&"freeze.forbidden_paths"), "{fields:?}");
         assert!(fields.contains(&"freeze.since"), "{fields:?}");
         assert!(fields.contains(&"follow_ups.allowed_targets"), "{fields:?}");
+    }
+
+    fn targets_contract(targets: &[&str]) -> Contract {
+        let list = targets
+            .iter()
+            .map(|target| format!("\"{target}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Contract::parse(&format!(
+            "{TRUSTED}\n[follow_ups]\nallowed_targets = [{list}]\n"
+        ))
+        .expect("contract")
+    }
+
+    fn weakens_targets(trusted: &[&str], candidate: &[&str]) -> bool {
+        find_weakenings(&targets_contract(trusted), &targets_contract(candidate))
+            .iter()
+            .any(|weakening| weakening.field == "follow_ups.allowed_targets")
+    }
+
+    #[test]
+    fn allowed_targets_comparison_semantics() {
+        // A non-empty list is a restriction; removing it widens the policy.
+        assert!(weakens_targets(&["6"], &[]), "non-empty -> empty");
+        // Adding a target widens the restriction.
+        assert!(weakens_targets(&["6"], &["6", "7"]), "target added");
+        // Identical lists are not a weakening.
+        assert!(!weakens_targets(&["6"], &["6"]), "identical");
+        // A proper subset is stricter.
+        assert!(!weakens_targets(&["6", "7"], &["6"]), "proper subset");
+        // An empty trusted list means "any"; adding a restriction is stricter.
+        assert!(!weakens_targets(&[], &["6"]), "empty -> non-empty");
     }
 
     #[test]

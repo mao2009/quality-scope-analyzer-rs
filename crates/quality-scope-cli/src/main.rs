@@ -137,6 +137,28 @@ enum ContractCommand {
     Digest,
 }
 
+/// How a CLI freeze start relates to the trusted contract's freeze start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FreezeStartRelation {
+    /// Both commits are ancestors of each other: the same commit.
+    Same,
+    /// The CLI start is earlier, so it covers more history.
+    Stricter,
+    /// The CLI start is later, so it skips part of the freeze period.
+    Relaxed,
+    /// The commits are not on one line of history.
+    Incomparable,
+}
+
+fn classify_freeze_start(cli_is_ancestor: bool, trusted_is_ancestor: bool) -> FreezeStartRelation {
+    match (cli_is_ancestor, trusted_is_ancestor) {
+        (true, true) => FreezeStartRelation::Same,
+        (true, false) => FreezeStartRelation::Stricter,
+        (false, true) => FreezeStartRelation::Relaxed,
+        (false, false) => FreezeStartRelation::Incomparable,
+    }
+}
+
 #[derive(Debug, Default)]
 struct HistoryOptions {
     previous_reports: Vec<PathBuf>,
@@ -400,10 +422,113 @@ fn run_scope(
     let mut freeze_since_resolved: Option<String> = None;
     let mut freeze_changes = None;
     if freeze_enabled {
-        let since_rev = history
+        let mut since_rev = history
             .freeze_since
             .clone()
             .or_else(|| policy.contract.freeze.since.clone());
+
+        // A CLI freeze start must never relax a freeze period declared by the
+        // trusted contract. Same commit or an ancestor (earlier, stricter) is
+        // allowed; a descendant or an unrelated commit is rejected.
+        if let (Some(cli_rev), true) = (
+            history.freeze_since.as_deref(),
+            policy.contract.freeze.enabled,
+        ) {
+            let trusted_rev = policy
+                .contract
+                .freeze
+                .since
+                .clone()
+                .unwrap_or_else(|| base_sha.clone());
+            let cli_sha = match repo.resolve_commit(cli_rev) {
+                Ok(sha) => sha,
+                Err(err) => {
+                    return emit_git_error(
+                        cli,
+                        command,
+                        info,
+                        base,
+                        head,
+                        Some(&base_sha),
+                        Some(&head_sha),
+                        &err,
+                    )
+                }
+            };
+            let trusted_sha = match repo.resolve_commit(&trusted_rev) {
+                Ok(sha) => sha,
+                Err(err) => {
+                    return emit_git_error(
+                        cli,
+                        command,
+                        info,
+                        base,
+                        head,
+                        Some(&base_sha),
+                        Some(&head_sha),
+                        &err,
+                    )
+                }
+            };
+            let cli_is_ancestor = match repo.is_ancestor(&cli_sha, &trusted_sha) {
+                Ok(value) => value,
+                Err(err) => {
+                    return emit_git_error(
+                        cli,
+                        command,
+                        info,
+                        base,
+                        head,
+                        Some(&base_sha),
+                        Some(&head_sha),
+                        &err,
+                    )
+                }
+            };
+            let trusted_is_ancestor = match repo.is_ancestor(&trusted_sha, &cli_sha) {
+                Ok(value) => value,
+                Err(err) => {
+                    return emit_git_error(
+                        cli,
+                        command,
+                        info,
+                        base,
+                        head,
+                        Some(&base_sha),
+                        Some(&head_sha),
+                        &err,
+                    )
+                }
+            };
+            match classify_freeze_start(cli_is_ancestor, trusted_is_ancestor) {
+                FreezeStartRelation::Same | FreezeStartRelation::Stricter => {
+                    since_rev = Some(cli_sha);
+                }
+                relation => {
+                    let relation = match relation {
+                        FreezeStartRelation::Relaxed => "a descendant (later, weaker) start",
+                        FreezeStartRelation::Incomparable => "an unrelated start",
+                        FreezeStartRelation::Same | FreezeStartRelation::Stricter => {
+                            unreachable!("handled above")
+                        }
+                    };
+                    return emit(
+                        &Report::invalid_input(
+                            command,
+                            info,
+                            TargetInfo::resolved(base, &base_sha),
+                            TargetInfo::resolved(head, &head_sha),
+                            rules::FREEZE_START_RELAXED,
+                            format!(
+                                "--freeze-since {cli_sha} is {relation} than the trusted freeze start {trusted_sha}; a CLI freeze start must not relax the trusted freeze"
+                            ),
+                        ),
+                        cli.format,
+                    );
+                }
+            }
+        }
+
         match since_rev {
             Some(rev) => {
                 let since_sha = match repo.resolve_commit(&rev) {
@@ -641,4 +766,26 @@ fn run_approve(cli: &Cli, head: &str, approved_by: &str, approved_at: Option<&st
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freeze_start_relations_are_classified() {
+        assert_eq!(classify_freeze_start(true, true), FreezeStartRelation::Same);
+        assert_eq!(
+            classify_freeze_start(true, false),
+            FreezeStartRelation::Stricter
+        );
+        assert_eq!(
+            classify_freeze_start(false, true),
+            FreezeStartRelation::Relaxed
+        );
+        assert_eq!(
+            classify_freeze_start(false, false),
+            FreezeStartRelation::Incomparable
+        );
+    }
 }
