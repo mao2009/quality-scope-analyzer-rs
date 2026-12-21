@@ -116,7 +116,8 @@ fn with_candidate_comparison(
             ),
             weakening.detail,
             "obtain owner review of the contract change; do not treat the candidate contract as trusted",
-        ));
+        )
+        .with_subject(weakening.field));
     }
     report
         .diagnostics
@@ -398,18 +399,21 @@ fn evaluate_evidence(
         match evidence.check(id) {
             None => diagnostics.push(missing_evidence(id)),
             Some(check) if check.status != CheckStatus::Pass => {
-                diagnostics.push(Diagnostic::new(
-                    rules::EVIDENCE_CHECK_FAILED,
-                    Severity::Error,
-                    State::AcceptanceFailed,
-                    None,
-                    format!(
-                        "required check {id} did not pass (status: {})",
-                        check.status.as_str()
-                    ),
-                    "every required check must have explicit passing evidence",
-                    "fix the failure and provide fresh passing evidence for this HEAD",
-                ));
+                diagnostics.push(
+                    Diagnostic::new(
+                        rules::EVIDENCE_CHECK_FAILED,
+                        Severity::Error,
+                        State::AcceptanceFailed,
+                        None,
+                        format!(
+                            "required check {id} did not pass (status: {})",
+                            check.status.as_str()
+                        ),
+                        "every required check must have explicit passing evidence",
+                        "fix the failure and provide fresh passing evidence for this HEAD",
+                    )
+                    .with_subject(id),
+                );
             }
             Some(_) => {}
         }
@@ -438,6 +442,7 @@ fn missing_evidence(id: &str) -> Diagnostic {
         "a required check without evidence is not a pass",
         "run the check on this exact HEAD and contract, then provide the evidence",
     )
+    .with_subject(id)
 }
 
 fn build_report(

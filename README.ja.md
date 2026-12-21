@@ -75,8 +75,8 @@ quality-scope --contract quality-scope.toml check \
 
 | コマンド | 用途 |
 | --- | --- |
-| `check --base REV --head REV` | 範囲、禁止パス、manifest、予算の検証。 |
-| `converge --base REV --head REV --evidence FILE [--approval FILE]` | 受入条件・収束判定。 |
+| `check --base REV --head REV [--freeze-since REV]` | 範囲、禁止パス、manifest、予算、凍結範囲の検証。 |
+| `converge --base REV --head REV --evidence FILE [--approval FILE] [--previous-report FILE]... [--convergence-record FILE] [--final-review-head REV] [--freeze-since REV]` | 受入条件、ラウンド履歴、マージ可否の判定。 |
 | `contract validate` | 契約のパースと検証。 |
 | `contract digest` | 契約ファイル生バイト列のSHA-256 digestを表示。 |
 | `approve --head REV --approved-by NAME` | **未認証**の承認レコードを出力。 |
@@ -116,6 +116,16 @@ quality-scope --contract quality-scope.toml converge \
 必須チェックを満たすのは `"status": "pass"` のみ。`fail`、`error`、
 `skipped` は受入失敗として扱う。
 
+### 収束ラウンド・後続移管・リリース凍結
+
+`--previous-report`（繰り返し指定、古い順）で過去の機械可読レポートを渡すと、
+ラウンド数、解消・再発・新規・重複の指摘、重大度の推移を算出する。指摘の同一性は
+安定フィールド（Rule ID、対象、証跡/チェックID）のみで決まり、メッセージ文面は
+使わない。`--convergence-record` は後続移管とOwner承認済み残余リスクを渡し、
+`--final-review-head` は `MERGE_READY` 前に現在のHEADと一致する必要がある。
+契約の `[freeze]` セクション（または `--freeze-since`）はリリース凍結中の
+範囲外変更を拒否する。詳細は [docs/convergence.md](docs/convergence.md)。
+
 ## 信頼境界
 
 このCLIは整合性チェッカーであり、強制点ではない。候補ブランチは自身の契約・
@@ -146,6 +156,7 @@ cargo +1.88 check --workspace --locked
 ## ドキュメント
 
 - [契約リファレンス](docs/contract-reference.md)
+- [収束・後続移管・凍結](docs/convergence.md)
 - [Rule IDと状態](docs/rule-ids.md)
 - [信頼境界](docs/trust-boundary.md)
 - [CI連携](docs/ci-integration.md)

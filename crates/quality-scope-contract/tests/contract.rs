@@ -156,3 +156,33 @@ fn non_utf8_contract_is_rejected() {
         Err(ContractError::InvalidEncoding { .. })
     ));
 }
+
+#[test]
+fn freeze_and_follow_up_policies_parse() {
+    let text = format!(
+        "{VALID}\n[freeze]\nenabled = true\nsince = \"deadbeef\"\nallowed_paths = [\"docs/release/**\"]\nforbidden_paths = [\"src/**\"]\n[follow_ups]\nallowed_targets = [\"6\", \"7\"]\n"
+    );
+    let contract = parse(&text).expect("contract with freeze");
+    assert!(contract.freeze.enabled);
+    assert_eq!(contract.freeze.since.as_deref(), Some("deadbeef"));
+    assert_eq!(contract.freeze.allowed_paths, ["docs/release/**"]);
+    assert_eq!(contract.follow_ups.allowed_targets, ["6", "7"]);
+}
+
+#[test]
+fn invalid_freeze_glob_is_rejected() {
+    let text = format!("{VALID}\n[freeze]\nenabled = true\nallowed_paths = [\"docs/[\"]\n");
+    assert!(matches!(parse(&text), Err(ContractError::Invalid(_))));
+}
+
+#[test]
+fn empty_follow_up_target_is_rejected() {
+    let text = format!("{VALID}\n[follow_ups]\nallowed_targets = [\"\"]\n");
+    assert!(matches!(parse(&text), Err(ContractError::Invalid(_))));
+}
+
+#[test]
+fn unknown_freeze_field_is_rejected() {
+    let text = format!("{VALID}\n[freeze]\nenabled = true\nfrozen = true\n");
+    assert!(matches!(parse(&text), Err(ContractError::Toml(_))));
+}

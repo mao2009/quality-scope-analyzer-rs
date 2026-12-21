@@ -5,6 +5,7 @@ use serde::Serialize;
 use quality_scope_adapter_git::ChangeSet;
 
 use crate::approval::Approval;
+use crate::convergence::{findings_from_diagnostics, ConvergenceSummary, Finding};
 use crate::diagnostic::{Diagnostic, Severity, State};
 use crate::evidence::Evidence;
 
@@ -140,6 +141,11 @@ pub struct Report {
     pub changes: Option<ChangeSummary>,
     pub evidence: Option<EvidenceSummary>,
     pub approval: Option<ApprovalSummary>,
+    /// Findings derived from `diagnostics`, with stable identity.
+    pub findings: Vec<Finding>,
+    /// Round/convergence analysis, when history inputs were supplied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub convergence: Option<ConvergenceSummary>,
     pub summary: Summary,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -158,6 +164,7 @@ impl Report {
     ) -> Self {
         diagnostics.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
         diagnostics.dedup();
+        let findings = findings_from_diagnostics(&diagnostics);
         let summary = summarize(command, &diagnostics);
         Self {
             schema_version: REPORT_SCHEMA_VERSION,
@@ -169,6 +176,8 @@ impl Report {
             changes,
             evidence,
             approval,
+            findings,
+            convergence: None,
             summary,
             diagnostics,
         }
@@ -268,6 +277,47 @@ impl Report {
                     " (UNAUTHENTICATED; enforce approval externally)"
                 }
             ));
+        }
+        if let Some(convergence) = &self.convergence {
+            out.push_str(&format!(
+                "convergence: round {} ({} previous), decision {}, new {} resolved {} recurring {} duplicate {} unresolved {}\n",
+                convergence.round,
+                convergence.previous_reports,
+                convergence.decision.as_str(),
+                convergence.new_findings,
+                convergence.resolved,
+                convergence.recurring,
+                convergence.duplicate,
+                convergence.unresolved,
+            ));
+            out.push_str(&format!(
+                "severity trend: error {:+}, warning {:+}, info {:+} ({})\n",
+                convergence.severity_trend.error,
+                convergence.severity_trend.warning,
+                convergence.severity_trend.info,
+                convergence.severity_trend.direction.as_str(),
+            ));
+            out.push_str(&format!(
+                "follow-ups: {} transfer(s), {} residual risk(s), minor churn: {}\n",
+                convergence.follow_up_transfers,
+                convergence.residual_risks,
+                convergence.minor_churn,
+            ));
+            if let Some(freeze) = &convergence.freeze {
+                out.push_str(&format!(
+                    "freeze: since {}, {} escape(s), docs-only {}, tests-only {}\n",
+                    freeze.since.as_deref().unwrap_or("<base>"),
+                    freeze.escapes.len(),
+                    freeze.docs_only,
+                    freeze.tests_only,
+                ));
+            }
+            if let Some(review) = &convergence.final_review {
+                out.push_str(&format!(
+                    "final review: {} (matches HEAD: {})\n",
+                    review.head_sha, review.matches_head
+                ));
+            }
         }
         if !self.diagnostics.is_empty() {
             out.push('\n');

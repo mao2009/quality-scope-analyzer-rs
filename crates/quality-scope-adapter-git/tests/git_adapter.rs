@@ -178,3 +178,23 @@ fn revision_starting_with_dash_is_rejected() {
         .expect_err("option-like rev");
     assert!(matches!(err, GitError::CommitNotFound { .. }), "{err:?}");
 }
+
+#[test]
+fn is_ancestor_covers_ancestor_descendant_same_and_unrelated() {
+    let repo = Repo::new();
+    repo.write("a.txt", b"a\n");
+    let first = repo.commit("first");
+    repo.write("a.txt", b"b\n");
+    let second = repo.commit("second");
+    let git = discover(&repo);
+
+    assert!(git.is_ancestor(&first, &second).unwrap());
+    assert!(!git.is_ancestor(&second, &first).unwrap());
+    assert!(git.is_ancestor(&first, &first).unwrap());
+
+    // A root commit with no parent is unrelated to both.
+    let tree = repo.git(&["rev-parse", &format!("{first}^{{tree}}")]);
+    let unrelated = repo.git(&["commit-tree", &tree, "-m", "unrelated"]);
+    assert!(!git.is_ancestor(&unrelated, &second).unwrap());
+    assert!(!git.is_ancestor(&second, &unrelated).unwrap());
+}

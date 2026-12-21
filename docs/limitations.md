@@ -37,6 +37,32 @@ The MVP deliberately stops at deterministic, observable facts.
 - **Working tree**: only read-only Git commands are used. Uncommitted changes
   are not part of the diff and are never modified.
 
+## Convergence analysis limits
+
+- **History is caller-supplied.** There is no report store; CI must pass the
+  previous reports in order. An omitted round is invisible.
+- **Dispositions are not authenticated.** A convergence record is a
+  consistency statement like an approval; see [trust-boundary.md](trust-boundary.md).
+- **`expires_at` is not evaluated.** The tool is deterministic and has no
+  notion of "now"; expiry must be enforced externally.
+- **MINOR churn is structural.** It only says that changed findings were
+  non-blocking; it does not judge whether the change was worthwhile.
+- **Path classification is a naming convention.** Docs/tests/product classes
+  are derived from path components and file extensions, not from content.
+- **Severity is never inferred.** A missing or unknown severity is a parse
+  error, not a default. The analyzer cannot decide a finding is "minor".
+- **The `findings` field is always emitted.** It is an additive extension of the
+  report envelope. The report `schema_version` stays `1` because the required
+  core fields are unchanged and every previously valid report document is still
+  accepted as input (history readers ignore unknown fields). Consumers that
+  validate with a closed schema must update to the current schema; they must
+  not silently drop the field. `convergence` is only present when convergence
+  inputs are used.
+- **New contract sections are fail-closed for old binaries.** A contract with
+  `[freeze]` or `[follow_ups]` is rejected by an older binary because unknown
+  fields are errors, never silently ignored. Upgrade the tool together with the
+  contract.
+
 ## Policy limits
 
 - Budgets are contract data. A budget excess requests approval; it does not

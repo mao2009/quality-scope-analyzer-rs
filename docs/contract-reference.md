@@ -98,6 +98,31 @@ required check.
 | --- | --- | --- | --- |
 | `required` | no | `false` | Require an approval even without budget/manifest exceptions. |
 
+## `freeze`
+
+Optional release-freeze policy. It is consulted by `check`/`converge`; when
+absent the freeze is disabled.
+
+| field | required | default | meaning |
+| --- | --- | --- | --- |
+| `enabled` | no | `false` | Whether the freeze is active. |
+| `since` | no | `null` | Revision the freeze started at. Without it, the whole `base..head` change is treated as post-freeze. |
+| `allowed_paths` | no | `[]` | Path exceptions permitted during the freeze. Empty means nothing may change. |
+| `forbidden_paths` | no | `[]` | Paths that may never change during the freeze (wins over `allowed_paths`). |
+
+`--freeze-since REV` enables the freeze for one run even when the contract does
+not, and overrides `since`.
+
+## `follow_ups`
+
+| field | required | default | meaning |
+| --- | --- | --- | --- |
+| `allowed_targets` | no | `[]` | Issue targets a follow-up transfer may reference. Empty accepts any non-empty target. |
+
+Follow-up transfers and residual risks themselves are supplied at runtime
+(`--convergence-record`, see [convergence.md](convergence.md)); the contract
+only declares which targets are acceptable.
+
 ## Contract digest
 
 The digest is `sha256:<hex>` over the **raw contract bytes**. Any edit,

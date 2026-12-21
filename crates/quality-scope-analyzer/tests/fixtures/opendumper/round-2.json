@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "command": "converge",
+  "head": { "requested": "round-2", "resolved": "2222222222222222222222222222222222222222" },
+  "contract": { "path": "quality-scope.toml", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "issue_id": "5", "schema_version": 1 },
+  "summary": { "state": "SCOPE_VIOLATION", "exit_code": 1, "counts": { "errors": 1, "warnings": 2, "infos": 0 } },
+  "diagnostics": [
+    { "rule_id": "QSA-BUDGET-002", "severity": "warning", "state": "APPROVAL_REQUIRED", "path": null, "message": "added lines 12 exceed the budget 10", "reason": "budget", "action": "approve or reduce" },
+    { "rule_id": "QSA-BUDGET-002", "severity": "warning", "state": "APPROVAL_REQUIRED", "path": null, "message": "added lines 12 exceed the budget 10", "reason": "budget", "action": "approve or reduce" },
+    { "rule_id": "QSA-SCOPE-001", "severity": "error", "state": "SCOPE_VIOLATION", "path": "src/b.rs", "message": "path is outside the allowed scope (modified)", "reason": "outside allowed_paths", "action": "revert the change" }
+  ]
+}

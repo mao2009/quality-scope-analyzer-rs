@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mao2009/quality-scope-analyzer-rs/schemas/convergence-record.schema.json",
+  "title": "quality-scope convergence record",
+  "description": "Follow-up transfers and owner-approved residual risks for one HEAD and one contract digest. The CLI checks consistency, not authenticity; external approval systems remain authoritative.",
+  "type": "object",
+  "required": ["schema_version", "head_sha", "contract_digest"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "head_sha": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "contract_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "follow_ups": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": [
+          "finding_id",
+          "disposition",
+          "owner",
+          "reason",
+          "target_issue",
+          "head_sha",
+          "contract_digest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "finding_id": { "type": "string", "minLength": 1 },
+          "disposition": { "enum": ["transferred", "accepted"] },
+          "owner": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 },
+          "target_issue": { "type": "string", "minLength": 1 },
+          "expires_at": { "type": "string", "minLength": 1 },
+          "head_sha": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+          "contract_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "residual_risks": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": [
+          "finding_id",
+          "approval_id",
+          "scope",
+          "approved_by",
+          "reason",
+          "head_sha",
+          "contract_digest"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "finding_id": { "type": "string", "minLength": 1 },
+          "approval_id": { "type": "string", "minLength": 1 },
+          "scope": { "type": "string", "minLength": 1 },
+          "approved_by": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 },
+          "expires_at": { "type": "string", "minLength": 1 },
+          "head_sha": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+          "contract_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}
