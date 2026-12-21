@@ -51,6 +51,17 @@ The MVP deliberately stops at deterministic, observable facts.
   are derived from path components and file extensions, not from content.
 - **Severity is never inferred.** A missing or unknown severity is a parse
   error, not a default. The analyzer cannot decide a finding is "minor".
+- **The `findings` field is always emitted.** It is an additive extension of the
+  report envelope. The report `schema_version` stays `1` because the required
+  core fields are unchanged and every previously valid report document is still
+  accepted as input (history readers ignore unknown fields). Consumers that
+  validate with a closed schema must update to the current schema; they must
+  not silently drop the field. `convergence` is only present when convergence
+  inputs are used.
+- **New contract sections are fail-closed for old binaries.** A contract with
+  `[freeze]` or `[follow_ups]` is rejected by an older binary because unknown
+  fields are errors, never silently ignored. Upgrade the tool together with the
+  contract.
 
 ## Policy limits
 

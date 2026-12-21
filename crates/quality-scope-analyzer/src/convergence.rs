@@ -685,6 +685,23 @@ pub fn attach_convergence(
                 rejected_waivers.push(follow_up.finding_id.clone());
                 continue;
             };
+            if !entry_pin_matches(
+                &follow_up.head_sha,
+                &follow_up.contract_digest,
+                &current_head,
+                &contract_digest,
+            ) {
+                diagnostics.push(entry_pin_stale(
+                    "follow-up",
+                    &finding.id,
+                    &follow_up.head_sha,
+                    &follow_up.contract_digest,
+                    &current_head,
+                    &contract_digest,
+                ));
+                rejected_waivers.push(finding.id.clone());
+                continue;
+            }
             if finding.severity == Severity::Error {
                 diagnostics.push(Diagnostic::new(
                     rules::FOLLOWUP_BLOCKING,
@@ -728,7 +745,15 @@ pub fn attach_convergence(
                 continue;
             }
             dispositioned.insert(finding.id.clone());
-            follow_up_transfers += 1;
+            match follow_up.disposition {
+                TransferDisposition::Transferred => follow_up_transfers += 1,
+                // An `accepted` follow-up is accounted as residual risk: it is
+                // kept visible and is not counted as a transfer.
+                TransferDisposition::Accepted => {
+                    accepted_residual_risks.push(finding.id.clone());
+                    residual_risks += 1;
+                }
+            }
         }
 
         let mut seen_risks: BTreeSet<&str> = BTreeSet::new();
@@ -760,8 +785,26 @@ pub fn attach_convergence(
                 ));
                 continue;
             };
+            if !entry_pin_matches(
+                &risk.head_sha,
+                &risk.contract_digest,
+                &current_head,
+                &contract_digest,
+            ) {
+                diagnostics.push(entry_pin_stale(
+                    "residual risk",
+                    &finding.id,
+                    &risk.head_sha,
+                    &risk.contract_digest,
+                    &current_head,
+                    &contract_digest,
+                ));
+                rejected_waivers.push(finding.id.clone());
+                continue;
+            }
             if finding.severity == Severity::Error {
-                // The risk is recorded, but it never resolves a merge blocker.
+                // The risk is recorded as rejected, but it never resolves a
+                // merge blocker.
                 diagnostics.push(Diagnostic::new(
                     rules::RESIDUAL_BLOCKING,
                     Severity::Error,
@@ -772,9 +815,9 @@ pub fn attach_convergence(
                         finding.id, finding.rule_id
                     ),
                     "owner-approved residual risk never downgrades a merge blocker",
-                    "fix the finding; the residual risk stays recorded but does not unblock",
+                    "fix the finding; the residual risk is rejected and does not unblock",
                 ));
-                accepted_residual_risks.push(finding.id.clone());
+                rejected_waivers.push(finding.id.clone());
                 continue;
             }
             if record_stale {
@@ -1017,7 +1060,41 @@ pub fn attach_convergence(
         .sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
     report.diagnostics.dedup();
     report.summary = crate::report::summarize(report.command, &report.diagnostics);
+    // Keep the finding view consistent with the final diagnostics: states may
+    // have been changed and convergence diagnostics appended above.
+    report.findings = findings_from_diagnostics(&report.diagnostics);
     report.convergence = Some(summary);
+}
+
+fn entry_pin_matches(
+    entry_head: &str,
+    entry_digest: &str,
+    current_head: &str,
+    current_digest: &str,
+) -> bool {
+    entry_head == current_head && entry_digest == current_digest
+}
+
+#[allow(clippy::too_many_arguments)]
+fn entry_pin_stale(
+    kind: &str,
+    finding_id: &str,
+    entry_head: &str,
+    entry_digest: &str,
+    current_head: &str,
+    current_digest: &str,
+) -> Diagnostic {
+    Diagnostic::new(
+        rules::FOLLOWUP_STALE,
+        Severity::Error,
+        State::ApprovalStale,
+        None,
+        format!(
+            "{kind} for finding {finding_id} pins HEAD {entry_head} / contract {entry_digest}, but the candidate is HEAD {current_head} / contract {current_digest}"
+        ),
+        "a disposition copied from an older record is never inherited by a later HEAD or contract",
+        "regenerate the convergence record for this HEAD and contract",
+    )
 }
 
 fn severity_counts<'a>(findings: impl Iterator<Item = &'a Finding>) -> (usize, usize, usize) {

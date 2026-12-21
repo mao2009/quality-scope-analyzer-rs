@@ -92,17 +92,23 @@ versioned JSON record (`schemas/convergence-record.schema.json`):
 Rules:
 
 - The record, each follow-up and each residual risk must pin the current HEAD
-  and contract digest; otherwise they are `QSA-FOLLOWUP-002` (stale).
+  and contract digest. A per-entry pin is checked too: a disposition copied
+  from an older record is `QSA-FOLLOWUP-002` (stale) and is rejected, even if
+  the record-level pin matches.
 - A transfer must reference a finding id that exists in the current round
   (`QSA-FOLLOWUP-001`), with a non-empty owner, reason and target issue.
 - A transfer cannot move a blocking (`error`) finding (`QSA-FOLLOWUP-004`).
 - When `follow_ups.allowed_targets` is non-empty, the target must be listed
   (`QSA-FOLLOWUP-003`).
 - `disposition` is only `transferred` or `accepted`; anything else is a parse
-  error. There is no "waived" disposition.
+  error. There is no "waived" disposition. A `transferred` follow-up increments
+  `follow_up_transfers`; an `accepted` follow-up is accounted as residual risk
+  (`residual_risks` and `accepted_residual_risks`) and is not counted as a
+  transfer.
 - A residual risk is recorded with its approval id and scope. It never
-  resolves a merge blocker (`QSA-RESIDUAL-002`), and it is never converted to
-  "resolved".
+  resolves a merge blocker (`QSA-RESIDUAL-002`); a risk aimed at a blocker is
+  listed in `rejected_waivers`, never in `accepted_residual_risks`, and is
+  never converted to "resolved".
 - Expiry (`expires_at`) is recorded but not compared with the wall clock: the
   tool is deterministic and has no notion of "now". Enforce expiry externally.
 
@@ -151,6 +157,17 @@ Escapes are classified deterministically for reporting:
 - `product_code`: everything else.
 
 The classification describes the path; it does not make an escape acceptable.
+
+## Known follow-ups (documented, not fixed in this round)
+
+- **Identity scheme upgrade (QS5-R05).** Finding ids are `qsf-` + the first
+  128 bits of SHA-256 over the stable fields. A future scheme must keep old ids
+  readable or be introduced as a new versioned identity.
+- **`MERGE_READY` is only a merge decision (QS5-R06).** It is emitted for
+  `converge`; a `check` run with freeze options also carries a convergence
+  summary, but its decision is not a merge gate.
+- **`follow_ups.allowed_targets` default (QS5-R07).** An empty list accepts any
+  non-empty target. Set the list explicitly to restrict targets.
 
 ## Final review HEAD
 

@@ -3,8 +3,9 @@
 
 use quality_scope_adapter_git::{ChangeSet, ChangeStatus, ChangedFile};
 use quality_scope_analyzer::convergence::{
-    attach_convergence, finding_id, ChangeClass, ConvergenceDecision, ConvergenceInputs,
-    ConvergenceRecord, FollowUp, FreezeInput, PreviousReport, ResidualRisk, TransferDisposition,
+    attach_convergence, finding_id, findings_from_diagnostics, ChangeClass, ConvergenceDecision,
+    ConvergenceInputs, ConvergenceRecord, FollowUp, FreezeInput, PreviousReport, ResidualRisk,
+    TransferDisposition,
 };
 use quality_scope_analyzer::diagnostic::{Diagnostic, Severity, State};
 use quality_scope_analyzer::report::{contract_info, CommandKind, Report, TargetInfo};
@@ -321,8 +322,118 @@ fn residual_risk_is_recorded_but_never_resolves_a_blocker() {
     );
     let summary = blocked.convergence.as_ref().unwrap();
     assert_eq!(summary.decision, ConvergenceDecision::NotReady);
-    assert_eq!(summary.accepted_residual_risks, vec![error_id.clone()]);
+    assert!(summary.accepted_residual_risks.is_empty());
+    assert_eq!(summary.rejected_waivers, vec![error_id.clone()]);
     assert_eq!(summary.blocking_findings, [error_id]);
+}
+
+#[test]
+fn per_entry_pins_must_match_the_current_head_and_contract() {
+    let contract = contract("");
+    let (mut report, id) = warning_report();
+
+    let mut entry = follow_up(&id, "6");
+    entry.head_sha = sha('c');
+    let transfer_record = record(vec![entry], vec![]);
+    attached(
+        &mut report,
+        &contract,
+        &ConvergenceInputs {
+            record: Some(&transfer_record),
+            ..ConvergenceInputs::default()
+        },
+    );
+    let summary = report.convergence.as_ref().unwrap();
+    assert_eq!(summary.decision, ConvergenceDecision::NotReady);
+    assert_eq!(summary.follow_up_transfers, 0);
+    assert_eq!(summary.rejected_waivers, vec![id.clone()]);
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rules::FOLLOWUP_STALE));
+
+    let (mut report, id) = warning_report();
+    let mut risk = residual(&id);
+    risk.contract_digest = format!("sha256:{}", "c".repeat(64));
+    let risk_record = record(vec![], vec![risk]);
+    attached(
+        &mut report,
+        &contract,
+        &ConvergenceInputs {
+            record: Some(&risk_record),
+            ..ConvergenceInputs::default()
+        },
+    );
+    let summary = report.convergence.as_ref().unwrap();
+    assert_eq!(summary.decision, ConvergenceDecision::NotReady);
+    assert_eq!(summary.residual_risks, 0);
+    assert_eq!(summary.rejected_waivers, vec![id]);
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rules::FOLLOWUP_STALE));
+}
+
+#[test]
+fn follow_up_dispositions_are_counted_separately() {
+    let contract = contract("");
+    let transferred_diagnostic = diagnostic(
+        rules::BUDGET_ADDED_LINES,
+        Severity::Warning,
+        State::ApprovalRequired,
+        None,
+    );
+    let accepted_diagnostic = diagnostic(
+        rules::BUDGET_CHANGED_FILES,
+        Severity::Warning,
+        State::ApprovalRequired,
+        None,
+    );
+    let transferred_id =
+        quality_scope_analyzer::convergence::Finding::from_diagnostic(&transferred_diagnostic).id;
+    let accepted_id =
+        quality_scope_analyzer::convergence::Finding::from_diagnostic(&accepted_diagnostic).id;
+    let mut accepted = follow_up(&accepted_id, "6");
+    accepted.disposition = TransferDisposition::Accepted;
+    let record = record(vec![follow_up(&transferred_id, "6"), accepted], vec![]);
+    let mut report = report(vec![transferred_diagnostic, accepted_diagnostic]);
+    attached(
+        &mut report,
+        &contract,
+        &ConvergenceInputs {
+            record: Some(&record),
+            ..ConvergenceInputs::default()
+        },
+    );
+    let summary = report.convergence.as_ref().unwrap();
+    assert_eq!(summary.follow_up_transfers, 1);
+    assert_eq!(summary.residual_risks, 1);
+    assert_eq!(summary.accepted_residual_risks, vec![accepted_id]);
+    assert_eq!(summary.decision, ConvergenceDecision::MergeReady);
+}
+
+#[test]
+fn findings_match_the_final_diagnostics() {
+    let contract = contract("");
+    let (mut report, id) = warning_report();
+    let record = record(vec![follow_up(&id, "6")], vec![]);
+    attached(
+        &mut report,
+        &contract,
+        &ConvergenceInputs {
+            record: Some(&record),
+            final_review_head: Some(&sha('c')),
+            ..ConvergenceInputs::default()
+        },
+    );
+    assert_eq!(
+        report.findings,
+        findings_from_diagnostics(&report.diagnostics)
+    );
+    assert!(report
+        .findings
+        .iter()
+        .any(|f| f.rule_id == rules::REVIEW_HEAD_MISMATCH));
 }
 
 #[test]

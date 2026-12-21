@@ -36,11 +36,11 @@ rule is documented as retired and its id is not reused.
 | `QSA-CONVERGENCE-001` | `INVALID_INPUT` | A previous machine-readable report is unreadable, malformed or unsupported. |
 | `QSA-CONVERGENCE-005` | `INVALID_INPUT` | The convergence record (follow-ups / residual risks) is unreadable or malformed. |
 | `QSA-FOLLOWUP-001` | `INVALID_INPUT` | A follow-up references an unknown or duplicate finding id. |
-| `QSA-FOLLOWUP-002` | `APPROVAL_STALE` | The convergence record targets a different HEAD or contract digest. |
+| `QSA-FOLLOWUP-002` | `APPROVAL_STALE` | The convergence record, or one follow-up/residual-risk entry, targets a different HEAD or contract digest. |
 | `QSA-FOLLOWUP-003` | `APPROVAL_REQUIRED` | The follow-up target is not listed in `follow_ups.allowed_targets`. |
 | `QSA-FOLLOWUP-004` | `ACCEPTANCE_FAILED` | A follow-up tried to transfer a blocking finding. |
 | `QSA-RESIDUAL-001` | `INVALID_INPUT` | A residual risk references an unknown or duplicate finding id. |
-| `QSA-RESIDUAL-002` | `ACCEPTANCE_FAILED` | A residual risk targets a merge blocker. It stays recorded but never unblocks. |
+| `QSA-RESIDUAL-002` | `ACCEPTANCE_FAILED` | A residual risk targets a merge blocker. It is rejected (never accepted) and never unblocks. |
 | `QSA-FREEZE-001` | `SCOPE_VIOLATION` | A path changed outside the release-freeze scope. |
 | `QSA-FREEZE-002` | `SCOPE_VIOLATION` | A `freeze.forbidden_paths` path changed during the freeze. |
 | `QSA-REVIEW-001` | `EVIDENCE_STALE` | `--final-review-head` differs from the current HEAD; re-verification is required. |
