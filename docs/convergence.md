@@ -141,11 +141,12 @@ allowed_paths = ["docs/release-notes/**"]
 forbidden_paths = []          # always wins over allowed_paths
 ```
 
-When the trusted contract defines a freeze period, `--freeze-since` may only
-tighten it: the same commit or an ancestor (earlier, stricter) is allowed. A
-descendant (later, weaker) or unrelated commit is rejected with
-`QSA-FREEZE-003`, so a CLI argument cannot shorten the trusted freeze. When the
-contract has no freeze, `--freeze-since` still enables a CLI-only freeze.
+When the trusted contract defines a freeze period, `--freeze-since` must be
+exactly the trusted freeze start commit. Any other commit - ancestor,
+descendant or unrelated - is rejected with `QSA-FREEZE-003`, because Git diffs
+compare final content: an ancestor start can cancel out a forbidden change that
+was made and then reverted. When the contract has no freeze, `--freeze-since`
+still enables a CLI-only freeze.
 
 The post-freeze diff (`freeze since..HEAD`, or `base..HEAD` when no `since` is
 known) is computed through the read-only Git adapter. Every changed path that

@@ -788,8 +788,48 @@ fn cli_freeze_start_cannot_relax_a_trusted_freeze() {
         .iter()
         .any(|d| d["rule_id"] == "QSA-FREEZE-003"));
 
-    // The same start and an earlier ancestor keep the trusted freeze period.
-    for start in [&freeze_start, &base] {
+    // Exactly the trusted start keeps the trusted freeze period and still
+    // detects the forbidden change.
+    let (code, value, _) = fixture.run_json(&[
+        "--contract",
+        contract_path.to_str().unwrap(),
+        "check",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--freeze-since",
+        &freeze_start,
+    ]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["convergence"]["decision"], "NOT_READY");
+    assert!(value["convergence"]["freeze"]["escapes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|escape| escape["path"] == "src/frozen/file.rs"));
+
+    // Without the CLI option the trusted start is used.
+    let (code, value, _) = fixture.run_json(&[
+        "--contract",
+        contract_path.to_str().unwrap(),
+        "check",
+        "--base",
+        &base,
+        "--head",
+        &head,
+    ]);
+    assert_eq!(code, 1, "{value}");
+    assert!(value["convergence"]["freeze"]["escapes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|escape| escape["path"] == "src/frozen/file.rs"));
+
+    // Any other commit, including an earlier ancestor, is rejected.
+    let tree = fixture.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let unrelated = fixture.git(&["commit-tree", &tree, "-m", "unrelated"]);
+    for start in [&base, &unrelated] {
         let (code, value, _) = fixture.run_json(&[
             "--contract",
             contract_path.to_str().unwrap(),
@@ -801,12 +841,63 @@ fn cli_freeze_start_cannot_relax_a_trusted_freeze() {
             "--freeze-since",
             start,
         ]);
-        assert_eq!(code, 1, "{value}");
-        assert_eq!(value["convergence"]["decision"], "NOT_READY");
-        assert!(value["convergence"]["freeze"]["escapes"]
+        assert_eq!(code, 2, "{value}");
+        assert!(value["diagnostics"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|escape| escape["path"] == "src/frozen/file.rs"));
+            .any(|d| d["rule_id"] == "QSA-FREEZE-003"));
     }
+
+    // An unresolvable revision is never a pass.
+    let (code, _, _) = fixture.run_json(&[
+        "--contract",
+        contract_path.to_str().unwrap(),
+        "check",
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--freeze-since",
+        "does-not-exist",
+    ]);
+    assert_eq!(code, 2);
+}
+
+#[test]
+fn cli_freeze_start_ancestor_cannot_cancel_a_forbidden_change() {
+    let fixture = Fixture::new();
+    // A: forbidden content X. F (trusted freeze start): Y. H: back to X.
+    fixture.write("src/frozen/data.txt", "X\n");
+    let a = fixture.commit("A forbidden content X");
+    fixture.write("src/frozen/data.txt", "Y\n");
+    let f = fixture.commit("F trusted freeze start");
+    fixture.write("src/frozen/data.txt", "X\n");
+    let h = fixture.commit("H changes back to X");
+    fixture.write(
+        "trusted-freeze.toml",
+        &format!(
+            "{CONTRACT}\n[freeze]\nenabled = true\nsince = \"{f}\"\nforbidden_paths = [\"src/frozen/**\"]\n"
+        ),
+    );
+    let contract_path = fixture.path().join("trusted-freeze.toml");
+
+    // `git diff F H` shows the forbidden change, `git diff A H` shows nothing.
+    let (code, value, _) = fixture.run_json(&[
+        "--contract",
+        contract_path.to_str().unwrap(),
+        "check",
+        "--base",
+        &a,
+        "--head",
+        &h,
+        "--freeze-since",
+        &a,
+    ]);
+    assert_eq!(code, 2, "{value}");
+    assert!(value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["rule_id"] == "QSA-FREEZE-003"));
 }
